@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>投诉转信访 - 匹配标注工具</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: "Microsoft YaHei", "PingFang SC", sans-serif; background: #f0f2f5; color: #333; }
+
+.header {
+  background: linear-gradient(135deg, #1a365d 0%, #2c5282 100%);
+  color: white; padding: 16px 24px;
+  display: flex; justify-content: space-between; align-items: center;
+}
+.header h1 { font-size: 20px; }
+.stats { display: flex; gap: 24px; font-size: 14px; }
+.stat-item { text-align: center; }
+.stat-num { font-size: 24px; font-weight: 700; }
+.stat-label { opacity: 0.8; font-size: 12px; }
+
+.toolbar {
+  background: white; padding: 10px 24px; display: flex; gap: 12px;
+  align-items: center; border-bottom: 1px solid #e5e5e5; flex-wrap: wrap;
+}
+.btn {
+  padding: 8px 16px; border: none; border-radius: 6px; cursor: pointer;
+  font-size: 13px; font-weight: 500; transition: all 0.2s;
+}
+.btn-primary { background: #3182ce; color: white; }
+.btn-primary:hover { background: #2b6cb0; }
+.btn-success { background: #38a169; color: white; }
+.btn-success:hover { background: #2f855a; }
+.btn-danger { background: #e53e3e; color: white; }
+.btn-danger:hover { background: #c53030; }
+.btn-outline { background: white; color: #555; border: 1px solid #ccc; }
+.btn-outline:hover { background: #f7f7f7; }
+.btn-skip { background: #ed8936; color: white; }
+.btn-skip:hover { background: #dd6b20; }
+
+.progress { font-size: 13px; color: #666; margin-left: 12px; }
+select { padding: 6px 12px; border: 1px solid #ccc; border-radius: 6px; font-size: 13px; }
+
+.main-content { display: flex; gap: 16px; padding: 16px 24px; height: calc(100vh - 170px); }
+
+.panel { flex: 1; background: white; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); display: flex; flex-direction: column; overflow: hidden; }
+.panel-header { padding: 12px 16px; font-weight: 600; font-size: 14px; border-bottom: 2px solid #e5e5e5; }
+.panel-header.complaint { border-bottom-color: #3182ce; color: #3182ce; }
+.panel-header.petition { border-bottom-color: #e53e3e; color: #e53e3e; }
+.panel-body { flex: 1; overflow-y: auto; padding: 12px 16px; font-size: 13px; line-height: 1.7; }
+.panel-body .field { margin-bottom: 12px; }
+.panel-body .field-label { font-weight: 600; color: #888; font-size: 11px; text-transform: uppercase; margin-bottom: 4px; }
+.panel-body .field-value { color: #333; word-break: break-all; }
+.highlight { background: #fefcbf; padding: 1px 4px; border-radius: 3px; }
+
+.match-info {
+  width: 280px; background: white; border-radius: 8px;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.1); display: flex;
+  flex-direction: column; overflow: hidden;
+}
+.match-info-header { padding: 12px 16px; font-weight: 600; background: #f7fafc; border-bottom: 1px solid #e5e5e5; }
+.match-info-body { flex: 1; overflow-y: auto; padding: 12px 16px; font-size: 13px; }
+.match-info-body .info-row { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dotted #eee; }
+.match-info-body .info-row .label { color: #888; }
+.match-info-body .info-row .value { font-weight: 500; }
+.score-bar { height: 8px; background: #e5e5e5; border-radius: 4px; margin-top: 4px; }
+.score-fill { height: 100%; border-radius: 4px; transition: width 0.3s; }
+
+.action-bar {
+  display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid #e5e5e5;
+  flex-wrap: wrap;
+}
+.action-bar .btn { flex: 1; min-width: 60px; }
+
+/* Modal */
+.modal-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 1000; justify-content: center; align-items: center; }
+.modal-overlay.active { display: flex; }
+.modal { background: white; border-radius: 8px; padding: 24px; width: 500px; max-height: 80vh; overflow-y: auto; }
+.modal h2 { margin-bottom: 16px; }
+.modal .form-group { margin-bottom: 12px; }
+.modal .form-group label { display: block; font-weight: 600; margin-bottom: 4px; font-size: 13px; }
+.modal .form-group input[type="file"] { width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; }
+.modal .form-group textarea { width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; font-size: 12px; }
+.modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+.message { padding: 8px 12px; border-radius: 4px; font-size: 13px; margin-top: 8px; display: none; }
+.message.success { background: #c6f6d5; color: #22543d; display: block; }
+.message.error { background: #fed7d7; color: #822727; display: block; }
+
+.companies-highlight { color: #3182ce; font-weight: 500; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div>
+    <h1>投诉→信访匹配标注工具</h1>
+    <span style="font-size:12px;opacity:0.8">双模式：在线标注 + Excel离线导入</span>
+  </div>
+  <div class="stats">
+    <div class="stat-item"><div class="stat-num" id="stat-total">-</div><div class="stat-label">总候选对</div></div>
+    <div class="stat-item"><div class="stat-num" id="stat-labeled">-</div><div class="stat-label">已标注</div></div>
+    <div class="stat-item"><div class="stat-num" id="stat-matched">-</div><div class="stat-label">匹配</div></div>
+    <div class="stat-item"><div class="stat-num" id="stat-notmatched">-</div><div class="stat-label">不匹配</div></div>
+  </div>
+</div>
+
+<div class="toolbar">
+  <select id="filter-type" onchange="applyFilter()">
+    <option value="all">全部类型</option>
+    <option value="exact_company">精确企业匹配</option>
+    <option value="fuzzy_company">模糊企业匹配</option>
+    <option value="address_exact">精确地址匹配</option>
+    <option value="address_fuzzy">模糊地址匹配</option>
+  </select>
+  <select id="filter-label" onchange="applyFilter()">
+    <option value="all">全部标注状态</option>
+    <option value="unlabeled">未标注</option>
+    <option value="1">已标:匹配</option>
+    <option value="0">已标:不匹配</option>
+  </select>
+  <button class="btn btn-outline" onclick="goToPrev()">◀ 上一条</button>
+  <span class="progress" id="progress-text">0 / 0</span>
+  <button class="btn btn-outline" onclick="goToNext()">下一条 ▶</button>
+  <span style="flex:1"></span>
+  <button class="btn btn-outline" onclick="exportExcel()">📥 导出Excel</button>
+  <button class="btn btn-primary" onclick="showImportModal()">📤 导入Excel</button>
+  <button class="btn btn-outline" onclick="downloadTemplate()">📄 下载模板</button>
+</div>
+
+<div class="main-content">
+  <!-- 投诉面板 -->
+  <div class="panel">
+    <div class="panel-header complaint">📞 12345投诉记录</div>
+    <div class="panel-body" id="complaint-panel">
+      <div class="field"><div class="field-label">工单编号</div><div class="field-value" id="c-id">-</div></div>
+      <div class="field"><div class="field-label">来电时间</div><div class="field-value" id="c-time">-</div></div>
+      <div class="field"><div class="field-label">投诉内容</div><div class="field-value" id="c-content">-</div></div>
+      <div class="field"><div class="field-label">办理单位</div><div class="field-value" id="c-dept">-</div></div>
+      <div class="field"><div class="field-label">态度满意度</div><div class="field-value" id="c-sat-att">-</div></div>
+      <div class="field"><div class="field-label">结果满意度</div><div class="field-value" id="c-sat-res">-</div></div>
+      <div class="field"><div class="field-label">提取的企业名</div><div class="field-value" id="c-companies" style="color:#3182ce">-</div></div>
+    </div>
+  </div>
+
+  <!-- 中间信息面板 -->
+  <div class="match-info">
+    <div class="match-info-header">🔗 匹配信息</div>
+    <div class="match-info-body">
+      <div class="info-row"><span class="label">匹配类型</span><span class="value" id="i-type">-</span></div>
+      <div class="info-row"><span class="label">实体相似度</span><span class="value" id="i-score">-</span></div>
+      <div class="score-bar"><div class="score-fill" id="i-score-bar" style="width:0%;background:#3182ce"></div></div>
+      <div class="info-row" style="margin-top:8px"><span class="label">时间差(天)</span><span class="value" id="i-days">-</span></div>
+      <div class="info-row"><span class="label">匹配企业</span><span class="value" id="i-company" style="font-size:11px">-</span></div>
+      <div class="info-row"><span class="label">匹配地址</span><span class="value" id="i-address" style="font-size:11px">-</span></div>
+      <div class="info-row"><span class="label">当前标注</span><span class="value" id="i-label" style="font-weight:700">未标注</span></div>
+    </div>
+    <div class="action-bar">
+      <button class="btn btn-success" onclick="labelPair('1')" title="确认匹配：同一事件">✓ 匹配</button>
+      <button class="btn btn-danger" onclick="labelPair('0')" title="确认不匹配：不同事件">✗ 不匹配</button>
+      <button class="btn btn-skip" onclick="labelPair('skip')">跳过</button>
+    </div>
+  </div>
+
+  <!-- 信访面板 -->
+  <div class="panel">
+    <div class="panel-header petition">📨 信访记录</div>
+    <div class="panel-body" id="petition-panel">
+      <div class="field"><div class="field-label">信访件编号</div><div class="field-value" id="p-id">-</div></div>
+      <div class="field"><div class="field-label">信访人</div><div class="field-value" id="p-name">-</div></div>
+      <div class="field"><div class="field-label">信访日期</div><div class="field-value" id="p-time">-</div></div>
+      <div class="field"><div class="field-label">标题</div><div class="field-value" id="p-title">-</div></div>
+      <div class="field"><div class="field-label">内容分类</div><div class="field-value" id="p-category">-</div></div>
+      <div class="field"><div class="field-label">概况信息</div><div class="field-value" id="p-summary">-</div></div>
+      <div class="field"><div class="field-label">投诉内容</div><div class="field-value" id="p-content">-</div></div>
+      <div class="field"><div class="field-label">信访目的</div><div class="field-value" id="p-purpose">-</div></div>
+      <div class="field"><div class="field-label">所属系统</div><div class="field-value" id="p-system">-</div></div>
+      <div class="field"><div class="field-label">提取的企业名</div><div class="field-value" id="p-companies" style="color:#e53e3e">-</div></div>
+    </div>
+  </div>
+</div>
+
+<!-- 导入Modal -->
+<div class="modal-overlay" id="import-modal">
+  <div class="modal">
+    <h2>📤 导入Excel标注数据</h2>
+    <div class="form-group">
+      <label>选择已标注的Excel文件 (.xlsx)</label>
+      <input type="file" id="import-file" accept=".xlsx,.xls" onchange="handleImport(event)">
+    </div>
+    <div class="form-group">
+      <label>或粘贴CSV/TSV内容</label>
+      <textarea id="import-text" rows="6" placeholder="pair_id,label,remark
+0,1,匹配正确
+1,0,不同事件
+..."></textarea>
+    </div>
+    <div id="import-msg" class="message"></div>
+    <div class="modal-actions">
+      <button class="btn btn-outline" onclick="closeImportModal()">取消</button>
+      <button class="btn btn-primary" onclick="importTextData()">导入粘贴数据</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ============================================================
+// 全局状态
+// ============================================================
+let allPairs = [];
+let filteredIndices = [];
+let currentIdx = 0;
+let labels = {};   // {pair_id: '1'|'0'|'skip'}
+let remarks = {};
+
+// ============================================================
+// 初始化 - 从CSV加载数据
+// ============================================================
+async function init() {
+  try {
+    // 尝试从本地加载
+    const resp = await fetch('data/03_candidate_pairs.csv');
+    if (resp.ok) {
+      const text = await resp.text();
+      parseCSV(text);
+    } else {
+      document.getElementById('complaint-panel').innerHTML =
+        '<div style="padding:40px;text-align:center;color:#888;">请将 03_candidate_pairs.csv 放在 data/ 目录下<br>或使用 Excel 导入功能加载数据</div>';
+    }
+  } catch(e) {
+    console.log('无法自动加载CSV，使用手动导入:', e.message);
+  }
+  updateStats();
+}
+
+function parseCSV(text) {
+  const lines = text.split('\n').filter(l => l.trim());
+  if (lines.length < 2) return;
+  const headers = lines[0].split(',');
+
+  allPairs = [];
+  for (let i = 1; i < lines.length; i++) {
+    // 处理CSV中的引号
+    const vals = parseCSVLine(lines[i]);
+    if (vals.length < headers.length) continue;
+    const obj = {};
+    headers.forEach((h, j) => {
+      obj[h.trim()] = (vals[j] || '').replace(/^"/, '').replace(/"$/, '');
+    });
+    allPairs.push(obj);
+  }
+
+  // 恢复已有标注
+  allPairs.forEach((p, i) => {
+    if (p.label && p.label.trim()) {
+      labels[i] = p.label.trim();
+    }
+    if (p.remark && p.remark.trim()) {
+      remarks[i] = p.remark.trim();
+    }
+  });
+
+  applyFilter();
+}
+
+function parseCSVLine(line) {
+  const result = [];
+  let current = '';
+  let inQuotes = false;
+  for (let c of line) {
+    if (c === '"') { inQuotes = !inQuotes; continue; }
+    if (c === ',' && !inQuotes) { result.push(current); current = ''; continue; }
+    current += c;
+  }
+  result.push(current);
+  return result;
+}
+
+// ============================================================
+// 筛选与导航
+// ============================================================
+function applyFilter() {
+  const typeFilter = document.getElementById('filter-type').value;
+  const labelFilter = document.getElementById('filter-label').value;
+
+  filteredIndices = [];
+  allPairs.forEach((p, i) => {
+    if (typeFilter !== 'all' && p.match_type !== typeFilter) return;
+    if (labelFilter === 'unlabeled' && labels[i]) return;
+    if (labelFilter === '1' && labels[i] !== '1') return;
+    if (labelFilter === '0' && labels[i] !== '0') return;
+    filteredIndices.push(i);
+  });
+
+  currentIdx = 0;
+  renderCurrent();
+  updateStats();
+}
+
+function goToNext() {
+  if (currentIdx < filteredIndices.length - 1) {
+    currentIdx++;
+    renderCurrent();
+  }
+}
+
+function goToPrev() {
+  if (currentIdx > 0) {
+    currentIdx--;
+    renderCurrent();
+  }
+}
+
+// 键盘快捷键
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  if (e.key === 'ArrowRight') goToNext();
+  if (e.key === 'ArrowLeft') goToPrev();
+  if (e.key === '1' || e.key === 'y') labelPair('1');
+  if (e.key === '0' || e.key === 'n') labelPair('0');
+  if (e.key === 's' || e.key === ' ') labelPair('skip');
+});
+
+// ============================================================
+// 渲染
+// ============================================================
+function renderCurrent() {
+  if (filteredIndices.length === 0) return;
+  const idx = filteredIndices[currentIdx];
+  const p = allPairs[idx];
+
+  // 投诉面板
+  document.getElementById('c-id').textContent = p.complaint_id || '-';
+  document.getElementById('c-time').textContent = p.complaint_time || '-';
+  document.getElementById('c-content').textContent = p.complaint_text || '-';
+  document.getElementById('c-dept').textContent = p.complaint_dept || '-';
+  document.getElementById('c-sat-att').textContent = p.complaint_satisfaction_attitude || '-';
+  document.getElementById('c-sat-res').textContent = p.complaint_satisfaction_result || '-';
+  document.getElementById('c-companies').innerHTML = highlightCompanies(p.complaint_text || '');
+
+  // 信访面板
+  document.getElementById('p-id').textContent = p.petition_id || '-';
+  document.getElementById('p-name').textContent = p.petition_name || '-';
+  document.getElementById('p-time').textContent = p.petition_time || '-';
+  document.getElementById('p-title').textContent = p.petition_title || '-';
+  document.getElementById('p-category').textContent = p.petition_category || '-';
+  document.getElementById('p-summary').textContent = p.petition_summary || '-';
+  document.getElementById('p-content').textContent = p.petition_content || '-';
+  document.getElementById('p-purpose').textContent = p.petition_purpose || '-';
+  document.getElementById('p-system').textContent = p.petition_system || '-';
+  document.getElementById('p-companies').innerHTML = highlightCompanies(
+    (p.petition_title || '') + ' ' + (p.petition_summary || '') + ' ' + (p.petition_content || '')
+  );
+
+  // 匹配信息面板
+  document.getElementById('i-type').textContent = p.match_type || '-';
+  const score = parseFloat(p.entity_score) || 0;
+  document.getElementById('i-score').textContent = score.toFixed(4);
+  document.getElementById('i-score-bar').style.width = (score * 100) + '%';
+  document.getElementById('i-score-bar').style.background = score > 0.8 ? '#38a169' : score > 0.6 ? '#d69e2e' : '#e53e3e';
+  document.getElementById('i-days').textContent = p.days_diff || '-';
+  document.getElementById('i-company').textContent = p.company_match || '-';
+  document.getElementById('i-address').textContent = p.address_match || '-';
+
+  const label = labels[idx];
+  const labelEl = document.getElementById('i-label');
+  if (label === '1') { labelEl.textContent = '✓ 匹配'; labelEl.style.color = '#38a169'; }
+  else if (label === '0') { labelEl.textContent = '✗ 不匹配'; labelEl.style.color = '#e53e3e'; }
+  else if (label === 'skip') { labelEl.textContent = '跳过'; labelEl.style.color = '#d69e2e'; }
+  else { labelEl.textContent = '未标注'; labelEl.style.color = '#888'; }
+
+  document.getElementById('progress-text').textContent =
+    `${currentIdx + 1} / ${filteredIndices.length}`;
+}
+
+function highlightCompanies(text) {
+  if (!text) return '-';
+  // 高亮企业名（有限公司、有限责任公司等）
+  const highlighted = text.replace(
+    /([一-鿿（）()\d]{2,30}(?:集团有限公司|集团股份有限公司|股份有限公司|有限责任公司|有限公司|合伙企业|律师事务所))/g,
+    '<span class="companies-highlight">$1</span>'
+  );
+  return highlighted;
+}
+
+// ============================================================
+// 标注操作
+// ============================================================
+function labelPair(value) {
+  if (filteredIndices.length === 0) return;
+  const idx = filteredIndices[currentIdx];
+  if (value === 'skip') {
+    labels[idx] = 'skip';
+  } else {
+    labels[idx] = value; // '1' or '0'
+  }
+  renderCurrent();
+  updateStats();
+  saveProgress();
+  // 自动跳到下一条
+  if (value !== 'skip') {
+    setTimeout(goToNext, 200);
+  }
+}
+
+function updateStats() {
+  document.getElementById('stat-total').textContent = allPairs.length;
+  const labeledCount = Object.keys(labels).filter(k => labels[k] !== 'skip').length;
+  const matchedCount = Object.values(labels).filter(v => v === '1').length;
+  const notmatchedCount = Object.values(labels).filter(v => v === '0').length;
+  document.getElementById('stat-labeled').textContent = labeledCount;
+  document.getElementById('stat-matched').textContent = matchedCount;
+  document.getElementById('stat-notmatched').textContent = notmatchedCount;
+}
+
+function saveProgress() {
+  // 将标注写入allPairs
+  for (const [idx, label] of Object.entries(labels)) {
+    allPairs[idx].label = label;
+  }
+  for (const [idx, remark] of Object.entries(remarks)) {
+    allPairs[idx].remark = remark;
+  }
+}
+
+// ============================================================
+// 导出Excel
+// ============================================================
+function exportExcel() {
+  saveProgress();
+  // 生成CSV（Excel可直接打开）
+  const headers = Object.keys(allPairs[0] || {});
+  let csv = '﻿' + headers.join(',') + '\n';
+  allPairs.forEach(p => {
+    const row = headers.map(h => {
+      let v = p[h] || '';
+      v = String(v).replace(/"/g, '""');
+      if (v.includes(',') || v.includes('"') || v.includes('\n')) {
+        v = '"' + v + '"';
+      }
+      return v;
+    });
+    csv += row.join(',') + '\n';
+  });
+
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = '标注数据_' + new Date().toISOString().slice(0,10) + '.csv';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// ============================================================
+// 导入Excel
+// ============================================================
+function showImportModal() {
+  document.getElementById('import-modal').classList.add('active');
+}
+
+function closeImportModal() {
+  document.getElementById('import-modal').classList.remove('active');
+  document.getElementById('import-msg').className = 'message';
+  document.getElementById('import-msg').textContent = '';
+}
+
+function handleImport(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const data = new Uint8Array(e.target.result);
+    // 使用 SheetJS 解析 Excel
+    if (typeof XLSX !== 'undefined') {
+      const wb = XLSX.read(data, { type: 'array' });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const csv = XLSX.utils.sheet_to_csv(ws);
+      importFromCSVContent(csv);
+    } else {
+      // 降级为纯文本CSV尝试
+      const text = new TextDecoder('utf-8').decode(data);
+      importFromCSVContent(text);
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function importTextData() {
+  const text = document.getElementById('import-text').value.trim();
+  if (!text) return;
+  importFromCSVContent(text);
+  document.getElementById('import-text').value = '';
+}
+
+function importFromCSVContent(text) {
+  const lines = text.split('\n').filter(l => l.trim());
+  if (lines.length < 2) {
+    showImportMsg('error', '数据格式错误：至少需要表头+1行数据');
+    return;
+  }
+
+  const headers = lines[0].split(',').map(h => h.trim());
+  const pairIdCol = headers.findIndex(h => h === 'pair_id');
+  const labelCol = headers.findIndex(h => h === 'label');
+  const remarkCol = headers.findIndex(h => h === 'remark');
+
+  if (pairIdCol < 0 || labelCol < 0) {
+    showImportMsg('error', '表格必须包含 pair_id 和 label 列');
+    return;
+  }
+
+  let imported = 0;
+  for (let i = 1; i < lines.length; i++) {
+    const vals = parseCSVLine(lines[i]);
+    if (vals.length < headers.length) continue;
+    const pairId = parseInt(vals[pairIdCol]);
+    const label = (vals[labelCol] || '').trim();
+    if (isNaN(pairId) || !label) continue;
+    if (pairId >= 0 && pairId < allPairs.length) {
+      labels[pairId] = label;
+      if (remarkCol >= 0 && vals[remarkCol]) {
+        remarks[pairId] = vals[remarkCol].trim();
+      }
+      imported++;
+    }
+  }
+
+  showImportMsg('success', `成功导入 ${imported} 条标注`);
+  saveProgress();
+  applyFilter();
+  updateStats();
+  closeImportModal();
+}
+
+function showImportMsg(type, text) {
+  const el = document.getElementById('import-msg');
+  el.className = 'message ' + type;
+  el.textContent = text;
+  el.style.display = 'block';
+}
+
+// ============================================================
+// 下载模板
+// ============================================================
+function downloadTemplate() {
+  saveProgress();
+  const headers = Object.keys(allPairs[0] || {});
+  let csv = '﻿' + headers.join(',') + '\n';
+  allPairs.forEach(p => {
+    const row = headers.map(h => {
+      let v = p[h] || '';
+      v = String(v).replace(/"/g, '""');
+      if (v.includes(',') || v.includes('"') || v.includes('\n')) {
+        v = '"' + v + '"';
+      }
+      return v;
+    });
+    csv += row.join(',') + '\n';
+  });
+
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = '待标注数据_' + new Date().toISOString().slice(0,10) + '.csv';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// ============================================================
+// 启动
+// ============================================================
+init();
+</script>
+
+<!-- SheetJS库用于Excel解析 -->
+<script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+
+</body>
+</html>

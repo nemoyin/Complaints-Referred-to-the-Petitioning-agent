@@ -1,0 +1,1003 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>投诉转信访匹配分析平台</title>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; background: #f0f2f5; color: #1f2937; min-height: 100vh; }
+
+    /* Layout */
+    .app-container { display: flex; flex-direction: column; min-height: 100vh; }
+    header { background: linear-gradient(135deg, #0f172a 0%, #1e3a5f 100%); color: white; padding: 0 32px; display: flex; align-items: center; height: 60px; box-shadow: 0 2px 8px rgba(0,0,0,0.15); position: sticky; top: 0; z-index: 100; }
+    header h1 { font-size: 18px; font-weight: 600; margin-right: 40px; white-space: nowrap; }
+    nav { display: flex; gap: 4px; height: 100%; }
+    nav a { color: rgba(255,255,255,0.7); text-decoration: none; padding: 0 20px; display: flex; align-items: center; font-size: 14px; cursor: pointer; border-bottom: 2px solid transparent; transition: all 0.2s; }
+    nav a:hover { color: white; background: rgba(255,255,255,0.08); }
+    nav a.active { color: white; border-bottom-color: #60a5fa; background: rgba(255,255,255,0.06); }
+    main { flex: 1; padding: 24px 32px; max-width: 1400px; width: 100%; margin: 0 auto; }
+
+    /* Cards */
+    .card { background: white; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); padding: 20px; margin-bottom: 20px; }
+    .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    .card-header h2 { font-size: 16px; font-weight: 600; color: #111827; }
+    .card-header h3 { font-size: 14px; font-weight: 600; color: #374151; }
+
+    /* Stats Grid */
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 16px; margin-bottom: 24px; }
+    .stat-card { background: white; border-radius: 10px; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); text-align: center; }
+    .stat-card .stat-value { font-size: 32px; font-weight: 700; color: #1e3a5f; }
+    .stat-card .stat-label { font-size: 13px; color: #6b7280; margin-top: 4px; }
+    .stat-card .stat-icon { font-size: 24px; margin-bottom: 8px; color: #3b82f6; }
+
+    /* Tables */
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { background: #f9fafb; color: #374151; font-weight: 600; padding: 10px 12px; text-align: left; border-bottom: 2px solid #e5e7eb; white-space: nowrap; }
+    td { padding: 10px 12px; border-bottom: 1px solid #f3f4f6; }
+    tr:hover td { background: #f9fafb; }
+
+    /* Buttons */
+    .btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 16px; border: none; border-radius: 6px; font-size: 13px; cursor: pointer; transition: all 0.15s; font-family: inherit; white-space: nowrap; }
+    .btn-primary { background: #2563eb; color: white; }
+    .btn-primary:hover { background: #1d4ed8; }
+    .btn-success { background: #059669; color: white; }
+    .btn-success:hover { background: #047857; }
+    .btn-secondary { background: #6b7280; color: white; }
+    .btn-secondary:hover { background: #4b5563; }
+    .btn-danger { background: #dc2626; color: white; }
+    .btn-danger:hover { background: #b91c1c; }
+    .btn-outline { background: white; color: #374151; border: 1px solid #d1d5db; }
+    .btn-outline:hover { background: #f9fafb; }
+    .btn-sm { padding: 5px 10px; font-size: 12px; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* Forms */
+    .form-group { margin-bottom: 14px; }
+    .form-group label { display: block; font-size: 13px; font-weight: 500; color: #374151; margin-bottom: 4px; }
+    .form-group input, .form-group select, .form-group textarea { width: 100%; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 13px; font-family: inherit; }
+    .form-group input:focus, .form-group select:focus { outline: none; border-color: #3b82f6; box-shadow: 0 0 0 2px rgba(59,130,246,0.15); }
+    .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+    /* Modal */
+    .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.4); z-index: 200; display: flex; align-items: center; justify-content: center; }
+    .modal { background: white; border-radius: 12px; width: 90%; max-width: 640px; max-height: 85vh; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0,0,0,0.2); }
+    .modal-header { padding: 16px 20px; border-bottom: 1px solid #e5e7eb; display: flex; justify-content: space-between; align-items: center; }
+    .modal-header h2 { font-size: 16px; font-weight: 600; }
+    .modal-header .close { cursor: pointer; font-size: 20px; color: #9ca3af; }
+    .modal-header .close:hover { color: #374151; }
+    .modal-body { padding: 20px; overflow-y: auto; flex: 1; }
+    .modal-footer { padding: 12px 20px; border-top: 1px solid #e5e7eb; display: flex; justify-content: flex-end; gap: 8px; }
+
+    /* Toolbar */
+    .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 8px; }
+    .toolbar-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .toolbar-right { display: flex; align-items: center; gap: 8px; }
+    .search-input { padding: 7px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 13px; width: 200px; }
+    .search-input:focus { outline: none; border-color: #3b82f6; box-shadow: 0 0 0 2px rgba(59,130,246,0.15); }
+    .filter-select { padding: 7px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 13px; }
+
+    /* Pagination */
+    .pagination { display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: 16px; }
+    .pagination button { padding: 6px 12px; border: 1px solid #d1d5db; border-radius: 4px; background: white; cursor: pointer; font-size: 13px; }
+    .pagination button:hover { background: #f3f4f6; }
+    .pagination button.active { background: #2563eb; color: white; border-color: #2563eb; }
+    .pagination button:disabled { opacity: 0.4; cursor: default; }
+    .pagination span { margin: 0 8px; font-size: 13px; color: #6b7280; }
+
+    /* Badges */
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 500; }
+    .badge-created { background: #e0e7ff; color: #3730a3; }
+    .badge-data_uploaded { background: #dbeafe; color: #1e40af; }
+    .badge-recalled { background: #d1fae5; color: #065f46; }
+    .badge-trained { background: #fef3c7; color: #92400e; }
+    .badge-inferred { background: #dbeafe; color: #1e40af; }
+    .badge-reported { background: #d1fae5; color: #065f46; }
+
+    /* Progress bar */
+    .progress-bar { background: #e5e7eb; border-radius: 6px; height: 8px; overflow: hidden; margin: 8px 0; }
+    .progress-bar .fill { height: 100%; border-radius: 6px; background: linear-gradient(90deg, #3b82f6, #2563eb); transition: width 0.3s; }
+    .progress-bar .fill.error { background: linear-gradient(90deg, #f87171, #dc2626); }
+    .progress-bar .fill.done { background: linear-gradient(90deg, #34d399, #059669); }
+
+    /* Model / Report cards */
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
+    @media (max-width: 900px) { .grid-2, .grid-3 { grid-template-columns: 1fr; } }
+
+    .model-card { border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px; }
+    .model-card h3 { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
+    .model-card .meta { font-size: 12px; color: #6b7280; margin-bottom: 4px; }
+    .model-card .weights { margin-top: 8px; }
+    .model-card .weight-row { display: flex; justify-content: space-between; font-size: 12px; padding: 2px 0; }
+
+    /* Report section */
+    .report-section { margin: 12px 0; }
+    .report-section h3 { font-size: 14px; font-weight: 600; margin-bottom: 8px; padding-bottom: 4px; border-bottom: 2px solid #e5e7eb; }
+    .report-table { width: 100%; font-size: 12px; }
+    .report-table th { background: #f3f4f6; padding: 6px 8px; }
+    .report-table td { padding: 6px 8px; }
+
+    /* Empty state */
+    .empty-state { text-align: center; padding: 40px 20px; color: #9ca3af; }
+    .empty-state i { font-size: 48px; margin-bottom: 12px; }
+    .empty-state p { font-size: 14px; }
+
+    /* Alert */
+    .alert { padding: 10px 14px; border-radius: 6px; font-size: 13px; margin-bottom: 12px; }
+    .alert-info { background: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe; }
+    .alert-error { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+    .alert-success { background: #f0fdf4; color: #166534; border: 1px solid #bbf7d0; }
+    .alert-warning { background: #fffbeb; color: #92400e; border: 1px solid #fde68a; }
+
+    .tag { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 11px; background: #f3f4f6; color: #374151; margin: 1px; }
+
+    .action-btns { display: flex; gap: 4px; flex-wrap: nowrap; }
+
+    .mt-8 { margin-top: 8px; }
+    .mt-16 { margin-top: 16px; }
+    .mb-8 { margin-bottom: 8px; }
+    .mb-16 { margin-bottom: 16px; }
+    .text-center { text-align: center; }
+    .text-right { text-align: right; }
+    .flex { display: flex; }
+    .gap-8 { gap: 8px; }
+    .items-center { align-items: center; }
+    .justify-between { justify-content: space-between; }
+    .w-full { width: 100%; }
+
+    /* Red dot for running tasks */
+    .running-dot { display: inline-block; width: 8px; height: 8px; background: #ef4444; border-radius: 50%; margin-right: 4px; animation: pulse 1.5s infinite; vertical-align: middle; }
+    .running-dot.pulse-fast { animation-duration: 0.8s; }
+    @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.4; transform: scale(0.8); } }
+
+    /* Step wizard */
+    .step-wizard { display: flex; justify-content: space-between; align-items: flex-start; margin: 20px 0 28px; position: relative; padding: 0 10px; }
+    .step-wizard::before { content: ''; position: absolute; top: 20px; left: 60px; right: 60px; height: 3px; background: #e5e7eb; z-index: 0; }
+    .step-wizard .step { display: flex; flex-direction: column; align-items: center; position: relative; z-index: 1; flex: 1; }
+    .step-wizard .step .step-circle { width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 700; border: 3px solid #e5e7eb; background: white; color: #9ca3af; transition: all 0.3s; }
+    .step-wizard .step .step-circle.active { border-color: #2563eb; background: #2563eb; color: white; box-shadow: 0 0 0 4px rgba(37,99,235,0.15); }
+    .step-wizard .step .step-circle.done { border-color: #059669; background: #059669; color: white; }
+    .step-wizard .step .step-circle.error { border-color: #dc2626; background: #dc2626; color: white; animation: shake 0.5s; }
+    @keyframes shake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+    .step-wizard .step .step-label { margin-top: 8px; font-size: 12px; font-weight: 500; color: #6b7280; }
+    .step-wizard .step .step-label.active { color: #2563eb; font-weight: 600; }
+    .step-wizard .step .step-label.done { color: #059669; }
+    .step-wizard .step .step-label.error { color: #dc2626; }
+
+    /* Log panel */
+    .log-panel { background: #0f172a; color: #e2e8f0; border-radius: 8px; padding: 14px; font-family: 'Consolas', 'Courier New', monospace; font-size: 12px; line-height: 1.6; max-height: 300px; overflow-y: auto; margin-top: 12px; }
+    .log-panel .log-entry { padding: 1px 0; }
+    .log-panel .log-time { color: #64748b; margin-right: 8px; }
+    .log-panel .log-msg { color: #e2e8f0; }
+    .log-panel .log-msg.done { color: #34d399; }
+    .log-panel .log-msg.error { color: #f87171; }
+    .log-panel::-webkit-scrollbar { width: 4px; }
+    .log-panel::-webkit-scrollbar-thumb { background: #475569; border-radius: 2px; }
+
+    .status-text { font-size: 12px; color: #6b7280; margin-top: 4px; }
+  </style>
+</head>
+<body>
+<div id="app" class="app-container">
+  <header>
+    <h1><i class="fas fa-balance-scale"></i> 投诉转信访匹配分析平台</h1>
+    <nav>
+      <a :class="{active: tab === 'dashboard'}" @click="tab='dashboard'"><i class="fas fa-chart-pie"></i>&nbsp; 总览</a>
+      <a :class="{active: tab === 'inference'}" @click="tab='inference'"><i class="fas fa-tasks"></i>&nbsp; 推理任务</a>
+      <a :class="{active: tab === 'models'}" @click="tab='models'"><i class="fas fa-brain"></i>&nbsp; 模型管理</a>
+    </nav>
+  </header>
+
+  <main>
+    <!-- ========== DASHBOARD ========== -->
+    <div v-if="tab === 'dashboard'">
+      <div class="stats-grid">
+        <div class="stat-card"><div class="stat-icon"><i class="fas fa-list"></i></div><div class="stat-value">{{ dash.total_tasks }}</div><div class="stat-label">总任务数</div></div>
+        <div class="stat-card"><div class="stat-icon"><i class="fas fa-file-alt"></i></div><div class="stat-value">{{ dash.total_complaints }}</div><div class="stat-label">投诉数据量</div></div>
+        <div class="stat-card"><div class="stat-icon"><i class="fas fa-envelope"></i></div><div class="stat-value">{{ dash.total_petitions }}</div><div class="stat-label">信访数据量</div></div>
+        <div class="stat-card"><div class="stat-icon"><i class="fas fa-link"></i></div><div class="stat-value">{{ dash.total_candidate_pairs }}</div><div class="stat-label">候选匹配对</div></div>
+        <div class="stat-card"><div class="stat-icon"><i class="fas fa-check-circle"></i></div><div class="stat-value">{{ dash.total_matches }}</div><div class="stat-label">预测匹配数</div></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header"><h2><i class="fas fa-chart-bar"></i> 任务状态分布</h2></div>
+          <table class="report-table">
+            <thead><tr><th>状态</th><th>数量</th></tr></thead>
+            <tbody>
+              <tr v-for="(cnt, st) in dash.task_status_counts" :key="st">
+                <td><span class="badge" :class="'badge-' + st">{{ statusLabel(st) }}</span></td>
+                <td>{{ cnt }}</td>
+              </tr>
+              <tr v-if="Object.keys(dash.task_status_counts).length === 0"><td colspan="2" class="text-center muted">暂无数据</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><h2><i class="fas fa-clock"></i> 最近任务</h2></div>
+          <table class="report-table">
+            <thead><tr><th>ID</th><th>名称</th><th>状态</th><th>创建时间</th></tr></thead>
+            <tbody>
+              <tr v-for="t in dash.recent_tasks" :key="t.id">
+                <td>{{ t.id }}</td><td>{{ t.name }}</td><td><span class="badge" :class="'badge-' + t.status">{{ statusLabel(t.status) }}</span></td><td>{{ t.created_at }}</td>
+              </tr>
+              <tr v-if="dash.recent_tasks.length === 0"><td colspan="4" class="text-center muted">暂无任务</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========== INFERENCE TASKS ========== -->
+    <div v-if="tab === 'inference'">
+      <div class="toolbar">
+        <div class="toolbar-left">
+          <input v-model="taskQuery" class="search-input" placeholder="搜索任务名称..." @input="debounceSearch" />
+          <select v-model="taskStatusFilter" class="filter-select" @change="loadTasks(1)">
+            <option value="">全部状态</option>
+            <option value="created">已创建</option>
+            <option value="data_uploaded">已上传数据</option>
+            <option value="recalled">已召回</option>
+            <option value="trained">已训练</option>
+            <option value="inferred">已推理</option>
+            <option value="reported">已生成报告</option>
+          </select>
+        </div>
+        <div class="toolbar-right">
+          <button class="btn btn-primary" @click="showCreateModal = true"><i class="fas fa-plus"></i> 新建推理任务</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>ID</th><th>任务名称</th><th>投诉量</th><th>信访量</th><th>状态</th><th>创建时间</th><th>操作</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="t in taskList" :key="t.id">
+                <td>{{ t.id }}</td>
+                <td>
+                  <span v-if="t._running" class="running-dot pulse-fast"></span>
+                  {{ t.name }}
+                </td>
+                <td>{{ t.datasets_info?.complaint || '-' }}</td>
+                <td>{{ t.datasets_info?.petition || '-' }}</td>
+                <td><span class="badge" :class="'badge-' + t.status">{{ statusLabel(t.status) }}</span></td>
+                <td>{{ t.created_at }}</td>
+                <td>
+                  <div class="action-btns">
+                    <template v-if="t._running">
+                      <button class="btn btn-outline btn-sm" @click="openProgressModal(t)"><i class="fas fa-spinner fa-spin"></i> 进度</button>
+                    </template>
+                    <template v-else>
+                      <button class="btn btn-outline btn-sm" @click="viewTaskDetail(t)"><i class="fas fa-info-circle"></i> 详情</button>
+                      <button class="btn btn-outline btn-sm" @click="runInferenceFull(t)" :disabled="t._running">
+                        <i class="fas fa-play"></i> 推理
+                      </button>
+                      <button class="btn btn-outline btn-sm" @click="viewReport(t)" :disabled="t.status !== 'inferred' && t.status !== 'reported'">
+                        <i class="fas fa-file-alt"></i> 报告
+                      </button>
+                      <button class="btn btn-danger btn-sm" @click="deleteTask(t)"><i class="fas fa-trash"></i></button>
+                    </template>
+                  </div>
+                  <div v-if="t._progress !== undefined && t._progress !== null && !t._running" class="mt-8">
+                    <div class="progress-bar"><div class="fill" :class="{error: t._progress === -1, done: t._progress === 100}" :style="{width: Math.max(0, t._progress) + '%'}"></div></div>
+                    <div style="font-size:11px; color:#6b7280;">{{ t._progressMsg || '' }}</div>
+                  </div>
+                </td>
+              </tr>
+              <tr v-if="taskList.length === 0"><td colspan="7" class="text-center muted">暂无推理任务</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="pagination">
+          <button :disabled="taskPage <= 1" @click="loadTasks(taskPage - 1)"><i class="fas fa-chevron-left"></i></button>
+          <template v-for="p in taskTotalPages" :key="p">
+            <button v-if="Math.abs(p - taskPage) <= 2 || p === 1 || p === taskTotalPages" :class="{active: p === taskPage}" @click="loadTasks(p)">{{ p }}</button>
+            <span v-else-if="p === taskPage - 3 || p === taskPage + 3">...</span>
+          </template>
+          <button :disabled="taskPage >= taskTotalPages" @click="loadTasks(taskPage + 1)"><i class="fas fa-chevron-right"></i></button>
+          <span>共 {{ taskTotal }} 条</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========== MODEL MANAGEMENT ========== -->
+    <div v-if="tab === 'models'">
+      <div class="card">
+        <div class="card-header">
+          <h2><i class="fas fa-robot"></i> 已训练模型</h2>
+          <button class="btn btn-success" @click="openTrainModal"><i class="fas fa-cog"></i> 模型训练</button>
+        </div>
+
+        <div v-if="availableModels.length === 0" class="empty-state">
+          <i class="fas fa-box-open"></i><p>暂无可用模型</p>
+        </div>
+
+        <div class="grid-2" v-else>
+          <div v-for="m in availableModels" :key="m.name" class="model-card">
+            <h3><i class="fas fa-brain"></i> {{ m.name }}</h3>
+            <div class="meta">算法: {{ m.algorithm }} | 大小: {{ m.size_kb }}KB</div>
+            <div class="meta">阈值: {{ m.threshold }}</div>
+            <div v-if="m.feature_importance" class="weights">
+              <strong style="font-size:12px;">特征权重:</strong>
+              <div v-for="(v, k) in m.feature_importance" :key="k" class="weight-row">
+                <span>{{ k }}</span>
+                <span>{{ (v * 100).toFixed(1) }}%</span>
+              </div>
+            </div>
+            <div v-else class="weights">
+              <div v-for="col in m.feature_columns" :key="col" class="weight-row">
+                <span>{{ col }}</span>
+                <span>-</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========== CREATE INFERENCE MODAL ========== -->
+    <div v-if="showCreateModal" class="modal-overlay" @click.self="showCreateModal = false">
+      <div class="modal">
+        <div class="modal-header">
+          <h2><i class="fas fa-plus-circle"></i> 新建推理任务</h2>
+          <span class="close" @click="showCreateModal = false">&times;</span>
+        </div>
+        <div class="modal-body">
+          <div class="form-group">
+            <label>任务名称</label>
+            <input v-model="newTask.name" placeholder="输入任务名称" />
+          </div>
+          <div class="form-group">
+            <label>投诉数据文件 (Excel/CSV)</label>
+            <input type="file" @change="e => newTask.complaintFile = e.target.files[0]" accept=".xlsx,.xls,.csv" />
+            <div style="font-size:11px; color:#6b7280; margin-top:2px;">需包含列: 工单编号, 投诉内容</div>
+          </div>
+          <div class="form-group">
+            <label>信访数据文件 (Excel/CSV)</label>
+            <input type="file" @change="e => newTask.petitionFile = e.target.files[0]" accept=".xlsx,.xls,.csv" />
+            <div style="font-size:11px; color:#6b7280; margin-top:2px;">需包含列: 信访件编号, 投诉内容</div>
+          </div>
+          <div class="form-group">
+            <label>选择模型</label>
+            <select v-model="newTask.modelName">
+              <option value="">默认预训练模型 (xgboost_matcher)</option>
+              <option v-for="m in availableModels" :key="m.name" :value="m.name">{{ m.name }} ({{ m.algorithm }})</option>
+            </select>
+          </div>
+          <div v-if="newTask.uploading" class="alert alert-info">
+            <i class="fas fa-spinner fa-spin"></i> 正在上传文件...
+          </div>
+          <div v-if="newTask.running" class="mt-8">
+            <div class="progress-bar"><div class="fill" :style="{width: newTask.progress + '%'}"></div></div>
+            <div style="font-size:12px; color:#6b7280; margin-top:4px;">{{ newTask.progressMsg }}</div>
+          </div>
+          <div v-if="newTask.error" class="alert alert-error mt-8">{{ newTask.error }}</div>
+          <div v-if="newTask.success" class="alert alert-success mt-8">
+            <i class="fas fa-check-circle"></i> 推理完成！
+            <button class="btn btn-sm btn-outline mt-8" @click="showCreateModal = false; refreshAfterCreate()">关闭并刷新</button>
+          </div>
+        </div>
+        <div class="modal-footer" v-if="!newTask.running && !newTask.success">
+          <button class="btn btn-secondary" @click="showCreateModal = false">取消</button>
+          <button class="btn btn-primary" @click="createAndRunInference" :disabled="!newTask.name || newTask.uploading">
+            <i class="fas fa-play"></i> 创建并推理
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========== TRAINING MODAL ========== -->
+    <div v-if="showTrainModal" class="modal-overlay" @click.self="showTrainModal = false">
+      <div class="modal">
+        <div class="modal-header">
+          <h2><i class="fas fa-cog"></i> 模型训练</h2>
+          <span class="close" @click="showTrainModal = false">&times;</span>
+        </div>
+        <div class="modal-body">
+          <div class="alert alert-info">
+            <i class="fas fa-info-circle"></i> 上传已标注的样本数据 (Excel)，训练XGBoost二分类模型。
+          </div>
+          <div class="form-group">
+            <label>标注文件 (Excel)</label>
+            <input type="file" @change="e => trainForm.file = e.target.files[0]" accept=".xlsx,.xls" />
+            <div style="font-size:11px; color:#6b7280; margin-top:2px;">
+              需包含列: complaint_id, petition_id, label (1=匹配, 0=不匹配)
+              <a @click="downloadTemplate" style="color:#2563eb; cursor:pointer;">下载模板</a>
+            </div>
+          </div>
+          <div class="form-group">
+            <label>关联任务 (选择该标注对应的投诉/信访数据所在任务)</label>
+            <select v-model="trainForm.taskId">
+              <option value="">-- 请选择 --</option>
+              <option v-for="t in allTasks" :key="t.id" :value="t.id">#{{ t.id }} {{ t.name }} ({{ t.status }})</option>
+            </select>
+          </div>
+          <div v-if="trainForm.statusMsg" class="alert" :class="'alert-' + trainForm.statusType">{{ trainForm.statusMsg }}</div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" @click="showTrainModal = false">取消</button>
+          <button class="btn btn-success" @click="startTraining" :disabled="!trainForm.file || !trainForm.taskId || trainForm.training">
+            <i class="fas" :class="trainForm.training ? 'fa-spinner fa-spin' : 'fa-play'"></i>
+            {{ trainForm.training ? '训练中...' : '开始训练' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========== TASK DETAIL MODAL (with report) ========== -->
+    <div v-if="showDetailModal" class="modal-overlay" @click.self="closeDetail">
+      <div class="modal" style="max-width: 900px;">
+        <div class="modal-header">
+          <h2><i class="fas fa-info-circle"></i> 任务详情 — {{ detailTask?.name }}</h2>
+          <span class="close" @click="closeDetail">&times;</span>
+        </div>
+        <div class="modal-body" v-if="detailTask">
+          <div class="grid-2 mb-16">
+            <div><strong>ID:</strong> {{ detailTask.id }}</div>
+            <div><strong>状态:</strong> <span class="badge" :class="'badge-' + detailTask.status">{{ statusLabel(detailTask.status) }}</span></div>
+            <div><strong>创建时间:</strong> {{ detailTask.created_at }}</div>
+            <div><strong>更新时间:</strong> {{ detailTask.updated_at }}</div>
+          </div>
+
+          <h3 class="mb-8"><i class="fas fa-database"></i> 上传数据</h3>
+          <table class="report-table mb-16" v-if="detailTask.datasets?.length">
+            <thead><tr><th>类型</th><th>文件</th><th>行数</th><th>校验</th></tr></thead>
+            <tbody>
+              <tr v-for="d in detailTask.datasets" :key="d.id">
+                <td>{{ d.source_type }}</td><td>{{ d.original_filename }}</td><td>{{ d.row_count }}</td>
+                <td><span :style="{color: d.validation?.ok ? '#059669' : '#dc2626'}">{{ d.validation?.ok ? '通过' : '缺少: ' + (d.validation?.missing_required_columns || []).join(',') }}</span></td>
+              </tr>
+            </tbody>
+          </table>
+
+          <!-- Report -->
+          <div v-if="reportData">
+            <h3 class="mb-8"><i class="fas fa-chart-bar"></i> 分析报告</h3>
+
+            <div class="grid-3 mb-16">
+              <div class="stat-card"><div class="stat-value">{{ reportData.summary?.total_candidates || 0 }}</div><div class="stat-label">候选对</div></div>
+              <div class="stat-card"><div class="stat-value">{{ reportData.summary?.predicted_matches || 0 }}</div><div class="stat-label">匹配对数</div></div>
+              <div class="stat-card"><div class="stat-value">{{ reportData.summary?.unique_complaints || 0 }}</div><div class="stat-label">涉及投诉</div></div>
+            </div>
+
+            <div class="report-section" v-if="reportData.conversion_rate_by_category?.length">
+              <h3>① 按分类统计转化率</h3>
+              <table class="report-table">
+                <thead><tr><th>分类</th><th>候选对数</th><th>匹配对数</th><th>转化率</th></tr></thead>
+                <tbody>
+                  <tr v-for="r in reportData.conversion_rate_by_category" :key="r.category">
+                    <td>{{ r.category }}</td><td>{{ r.total }}</td><td>{{ r.matched }}</td><td>{{ (r.rate * 100).toFixed(1) }}%</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="report-section" v-if="reportData.time_to_petition_stats?.length">
+              <h3>② 初次投诉到初次信访时间统计</h3>
+              <table class="report-table">
+                <thead><tr><th>分类</th><th>样本数</th><th>均值(天)</th><th>中位数(天)</th><th>P25</th><th>P75</th></tr></thead>
+                <tbody>
+                  <tr v-for="r in reportData.time_to_petition_stats" :key="r.category">
+                    <td>{{ r.category }}</td><td>{{ r.count }}</td><td>{{ r.mean_days }}</td><td>{{ r.median_days }}</td><td>{{ r.p25_days }}</td><td>{{ r.p75_days }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="report-section" v-if="reportData.complaint_count_before_conversion?.length">
+              <h3>③ 转化前的投诉次数分布</h3>
+              <table class="report-table">
+                <thead><tr><th>投诉次数</th><th>记录数</th></tr></thead>
+                <tbody>
+                  <tr v-for="r in reportData.complaint_count_before_conversion" :key="r.times">
+                    <td>{{ r.times }} 次</td><td>{{ r.count }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="report-section" v-if="reportData.age_distribution?.length">
+              <h3>④ 投诉主体年龄分布</h3>
+              <table class="report-table">
+                <thead><tr><th>年龄段</th><th>数量</th></tr></thead>
+                <tbody>
+                  <tr v-for="r in reportData.age_distribution" :key="r.age_group">
+                    <td>{{ r.age_group }}</td><td>{{ r.count }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="report-section" v-if="reportData.top_keywords?.length">
+              <h3>⑤ 高频关键词</h3>
+              <div>
+                <span v-for="kw in reportData.top_keywords.slice(0, 30)" :key="kw.keyword" class="tag">{{ kw.keyword }}({{ kw.count }})</span>
+              </div>
+            </div>
+
+            <div class="report-section" v-if="reportData.registration_level_distribution?.length">
+              <h3>⑥ 信访登记层级分布</h3>
+              <table class="report-table">
+                <thead><tr><th>层级/分类</th><th>数量</th></tr></thead>
+                <tbody>
+                  <tr v-for="r in reportData.registration_level_distribution" :key="r.level">
+                    <td>{{ r.level }}</td><td>{{ r.count }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="report-section" v-if="reportData.first_visit_resolution_rate">
+              <h3>⑦ 初访化解率</h3>
+              <table class="report-table">
+                <thead><tr><th>指标</th><th>值</th></tr></thead>
+                <tbody>
+                  <tr><td>候选对总数</td><td>{{ reportData.first_visit_resolution_rate.total_candidates }}</td></tr>
+                  <tr><td>匹配(化解)</td><td>{{ reportData.first_visit_resolution_rate.resolved }}</td></tr>
+                  <tr><td>未化解</td><td>{{ reportData.first_visit_resolution_rate.unresolved }}</td></tr>
+                  <tr><td>化解率</td><td>{{ (reportData.first_visit_resolution_rate.resolution_rate * 100).toFixed(1) }}%</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="report-section" v-if="reportData.first_to_repeat_visit?.length">
+              <h3>⑧ 初访转重复访情况</h3>
+              <table class="report-table">
+                <thead><tr><th>访问次数</th><th>投诉数</th></tr></thead>
+                <tbody>
+                  <tr v-for="r in reportData.first_to_repeat_visit" :key="r.visit_count">
+                    <td>{{ r.visit_count }} 次</td><td>{{ r.complaint_count }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="report-section" v-if="reportData.repeat_visit_level_changes?.length">
+              <h3>⑨ 重复访层级变化 (匹配类型分布)</h3>
+              <table class="report-table">
+                <thead><tr><th>匹配类型</th><th>数量</th></tr></thead>
+                <tbody>
+                  <tr v-for="r in reportData.repeat_visit_level_changes" :key="r.match_type">
+                    <td>{{ r.match_type }}</td><td>{{ r.count }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-primary btn-sm" v-if="detailTask && detailTask.status !== 'reported' && detailTask.status !== 'inferred'" @click="runInferenceFull(detailTask)">执行推理</button>
+          <button class="btn btn-success btn-sm" v-if="detailTask && (detailTask.status === 'inferred' || detailTask.status === 'reported')" @click="viewReport(detailTask)">查看报告</button>
+          <button class="btn btn-secondary btn-sm" @click="closeDetail">关闭</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========== PROGRESS MODAL (step wizard + logs) ========== -->
+    <div v-if="showProgressModal" class="modal-overlay" @click.self="closeProgressModal">
+      <div class="modal" style="max-width: 800px;">
+        <div class="modal-header">
+          <h2><i class="fas fa-spinner fa-spin" v-if="progressData.stage !== 'done' && progressData.stage !== 'error'"></i>
+            <i class="fas fa-check-circle" style="color:#059669" v-else-if="progressData.stage === 'done'"></i>
+            <i class="fas fa-times-circle" style="color:#dc2626" v-else-if="progressData.stage === 'error'"></i>
+            推理进度 — {{ progressTask?.name }}
+          </h2>
+          <span class="close" @click="closeProgressModal">&times;</span>
+        </div>
+        <div class="modal-body">
+          <!-- Step wizard -->
+          <div class="step-wizard">
+            <div v-for="(st, idx) in stepOrder" :key="st" class="step">
+              <div class="step-circle"
+                :class="{
+                  active: progressData.steps?.[st]?.status === 'active',
+                  done: progressData.steps?.[st]?.status === 'done',
+                  error: progressData.steps?.[st]?.status === 'error'
+                }">
+                <i v-if="progressData.steps?.[st]?.status === 'done'" class="fas fa-check"></i>
+                <i v-else-if="progressData.steps?.[st]?.status === 'error'" class="fas fa-times"></i>
+                <i v-else-if="progressData.steps?.[st]?.status === 'active'" class="fas fa-spinner fa-spin"></i>
+                <span v-else>{{ idx + 1 }}</span>
+              </div>
+              <div class="step-label"
+                :class="{
+                  active: progressData.steps?.[st]?.status === 'active',
+                  done: progressData.steps?.[st]?.status === 'done',
+                  error: progressData.steps?.[st]?.status === 'error'
+                }">
+                {{ progressData.steps?.[st]?.label || st }}
+              </div>
+            </div>
+          </div>
+
+          <!-- Overall progress bar -->
+          <div class="progress-bar" style="height:6px;" v-if="progressData.percent >= 0 && progressData.percent < 100">
+            <div class="fill" :class="{error: progressData.percent < 0}" :style="{width: Math.max(0, progressData.percent) + '%'}"></div>
+          </div>
+          <div class="status-text" v-if="progressData.message">{{ progressData.message }}</div>
+
+          <!-- Live logs -->
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px;">
+            <strong style="font-size:13px;"><i class="fas fa-terminal"></i> 运行日志</strong>
+            <span style="font-size:11px;color:#6b7280;">{{ progressData.logs?.length || 0 }} 条</span>
+          </div>
+          <div class="log-panel" ref="logPanel">
+            <div v-for="(log, i) in progressData.logs" :key="i" class="log-entry">
+              <span class="log-time">{{ log.time }}</span>
+              <span class="log-msg" :class="{done: log.msg.startsWith('✅') || log.msg.startsWith('🎉'), error: log.msg.startsWith('❌') || log.msg.startsWith('🔥')}">
+                {{ log.msg }}
+              </span>
+            </div>
+            <div v-if="!progressData.logs?.length" style="color:#64748b;text-align:center;padding:20px;">
+              等待日志输出...
+              <i class="fas fa-spinner fa-spin"></i>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <template v-if="progressData.stage === 'error'">
+            <button class="btn btn-primary btn-sm" @click="retryInference(progressTask)"><i class="fas fa-redo"></i> 重试</button>
+          </template>
+          <template v-else-if="progressData.stage === 'done'">
+            <button class="btn btn-success btn-sm" @click="closeProgressModal; viewReport(progressTask)"><i class="fas fa-file-alt"></i> 查看报告</button>
+          </template>
+          <button class="btn btn-secondary btn-sm" @click="closeProgressModal">关闭</button>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+const { createApp, ref, reactive, onMounted, computed, nextTick } = Vue;
+const api = path => window.location.origin + path;
+
+createApp({
+  setup() {
+    const tab = ref('dashboard');
+    const dash = ref({ total_tasks: 0, total_complaints: 0, total_petitions: 0, total_candidate_pairs: 0, total_matches: 0, task_status_counts: {}, recent_tasks: [] });
+
+    // Tasks
+    const taskList = ref([]);
+    const taskPage = ref(1);
+    const taskPageSize = 20;
+    const taskTotal = ref(0);
+    const taskTotalPages = computed(() => Math.max(1, Math.ceil(taskTotal.value / taskPageSize)));
+    const taskQuery = ref('');
+    const taskStatusFilter = ref('');
+    let searchTimer = null;
+
+    // Modals
+    const showCreateModal = ref(false);
+    const showTrainModal = ref(false);
+    const showDetailModal = ref(false);
+    const detailTask = ref(null);
+    const reportData = ref(null);
+
+    // New task form
+    const newTask = reactive({ name: '投诉转信访分析任务', complaintFile: null, petitionFile: null, modelName: '', uploading: false, running: false, progress: 0, progressMsg: '', error: '', success: false });
+
+    // Train form
+    const trainForm = reactive({ file: null, taskId: '', training: false, statusMsg: '', statusType: 'info' });
+
+    // Models
+    const availableModels = ref([]);
+    const allTasks = ref([]);
+
+    // Progress modal
+    const showProgressModal = ref(false);
+    const progressTask = ref(null);
+    const progressData = ref({ percent: 0, stage: 'unknown', stage_idx: -1, message: '', logs: [], steps: {} });
+    const stepOrder = ['recall', 'feature', 'predict', 'report'];
+    let progressPollTimer = null;
+
+    // ── Lifecycle ──
+    onMounted(() => {
+      loadDashboard();
+      loadTasks(1);
+      loadModels();
+    });
+
+    // ── Dashboard ──
+    async function loadDashboard() {
+      try {
+        const resp = await fetch(api('/api/dashboard'));
+        dash.value = await resp.json();
+      } catch(e) { console.error('Dashboard load failed', e); }
+    }
+
+    // ── Tasks ──
+    async function loadTasks(page) {
+      taskPage.value = page;
+      const params = new URLSearchParams({ page, page_size: taskPageSize });
+      if (taskStatusFilter.value) params.set('status', taskStatusFilter.value);
+      if (taskQuery.value) params.set('q', taskQuery.value);
+      try {
+        const resp = await fetch(api('/api/tasks?' + params.toString()));
+        const data = await resp.json();
+        taskList.value = (data.items || []).map(t => ({
+          ...t,
+          _running: progressTask.value?.id === t.id && showProgressModal.value ? true : false,
+          _progress: null,
+          _progressMsg: ''
+        }));
+        taskTotal.value = data.total;
+      } catch(e) { console.error('Tasks load failed', e); }
+    }
+
+    function debounceSearch() {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => loadTasks(1), 300);
+    }
+
+    async function refreshAfterCreate() {
+      loadTasks(1);
+      loadDashboard();
+    }
+
+    // ── Create & Run Inference ──
+    async function createAndRunInference() {
+      if (!newTask.complaintFile || !newTask.petitionFile) {
+        newTask.error = '请选择投诉和信访数据文件';
+        return;
+      }
+      newTask.error = '';
+      newTask.uploading = true;
+
+      try {
+        // Step 1: Create task
+        const taskResp = await fetch(api('/api/tasks'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: newTask.name, description: '通过UI新建' }),
+        });
+        const task = await taskResp.json();
+        const taskId = task.id;
+
+        // Step 2: Upload complaint
+        const formC = new FormData();
+        formC.append('file', newTask.complaintFile);
+        await fetch(api(`/api/tasks/${taskId}/datasets/complaint`), { method: 'POST', body: formC });
+
+        // Step 3: Upload petition
+        const formP = new FormData();
+        formP.append('file', newTask.petitionFile);
+        await fetch(api(`/api/tasks/${taskId}/datasets/petition`), { method: 'POST', body: formP });
+
+        newTask.uploading = false;
+
+        // Step 4: Start async inference
+        const inferResp = await fetch(api(`/api/tasks/${taskId}/inference/async`), { method: 'POST' });
+        if (!inferResp.ok) {
+          const err = await inferResp.json();
+          throw new Error(err.detail || '推理启动失败');
+        }
+
+        // Close create modal, open progress modal instead
+        const fakeTask = { id: taskId, name: newTask.name, _running: true };
+        showCreateModal.value = false;
+        openProgressModal(fakeTask);
+
+        // Refresh task list
+        loadTasks(1);
+        loadDashboard();
+
+      } catch(e) {
+        newTask.uploading = false;
+        newTask.running = false;
+        newTask.error = e.message || '操作失败';
+      }
+    }
+
+    // ── Run inference on existing task ──
+    async function runInferenceFull(task) {
+      task._running = true;
+      task._progress = 0;
+      task._progressMsg = '启动中...';
+      try {
+        const resp = await fetch(api(`/api/tasks/${task.id}/inference/async`), { method: 'POST' });
+        if (!resp.ok) { const err = await resp.json(); throw new Error(err.detail); }
+
+        // If progress modal is open for this task, polling handles UI updates
+        // Otherwise open progress modal
+        if (progressTask.value?.id !== task.id || !showProgressModal.value) {
+          openProgressModal(task);
+        }
+
+        // Also track running state in taskList for icon
+        const listTask = taskList.value.find(t => t.id === task.id);
+        if (listTask) listTask._running = true;
+
+      } catch(e) {
+        task._running = false;
+        task._progressMsg = '失败: ' + e.message;
+      }
+    }
+
+    // ── Delete task ──
+    async function deleteTask(task) {
+      if (!confirm(`确定删除任务 #${task.id} "${task.name}"？`)) return;
+      try {
+        const resp = await fetch(api(`/api/tasks/${task.id}`), { method: 'DELETE' });
+        if (!resp.ok) { const e = await resp.json(); alert('删除失败: ' + e.detail); return; }
+        loadTasks(taskPage.value);
+        loadDashboard();
+      } catch(e) { alert('删除失败: ' + e.message); }
+    }
+
+    // ── Progress Modal ──
+    function openProgressModal(task) {
+      progressTask.value = task;
+      progressData.value = { percent: 0, stage: 'unknown', stage_idx: -1, message: '', logs: [], steps: {} };
+      showProgressModal.value = true;
+      startProgressPolling(task.id);
+    }
+
+    function closeProgressModal() {
+      showProgressModal.value = false;
+      stopProgressPolling();
+      progressTask.value = null;
+    }
+
+    function retryInference(task) {
+      closeProgressModal();
+      runInferenceFull(task);
+    }
+
+    function startProgressPolling(taskId) {
+      stopProgressPolling();
+      progressPollTimer = setInterval(async () => {
+        try {
+          const resp = await fetch(api(`/api/tasks/${taskId}/progress`));
+          const data = await resp.json();
+          progressData.value = data;
+          // Auto scroll log panel
+          nextTick(() => {
+            const panel = document.querySelector('.log-panel');
+            if (panel) panel.scrollTop = panel.scrollHeight;
+          });
+          // Auto-close when done (if not being viewed)
+          if (data.stage === 'done' || data.stage === 'error') {
+            // Keep polling active so user can see final state
+            // Will stop when modal is closed
+            // Update task list status
+            const task = taskList.value.find(t => t.id === taskId);
+            if (task) {
+              task._running = false;
+              if (data.stage === 'done') task.status = 'inferred';
+            }
+          }
+        } catch(e) { /* ignore polling errors */ }
+      }, 1500);
+    }
+
+    function stopProgressPolling() {
+      if (progressPollTimer) {
+        clearInterval(progressPollTimer);
+        progressPollTimer = null;
+      }
+    }
+
+    // ── Task Detail + Report ──
+    async function viewTaskDetail(task) {
+      try {
+        const resp = await fetch(api(`/api/tasks/${task.id}`));
+        detailTask.value = await resp.json();
+        reportData.value = null;
+        showDetailModal.value = true;
+        // Try to load report data
+        try {
+          const rResp = await fetch(api(`/api/tasks/${task.id}/report/data`));
+          if (rResp.ok) reportData.value = await rResp.json();
+        } catch(e) {}
+      } catch(e) { console.error(e); }
+    }
+
+    async function viewReport(task) {
+      try {
+        const resp = await fetch(api(`/api/tasks/${task.id}`));
+        detailTask.value = await resp.json();
+        showDetailModal.value = true;
+        const rResp = await fetch(api(`/api/tasks/${task.id}/report/data`));
+        if (rResp.ok) reportData.value = await rResp.json();
+        else reportData.value = null;
+      } catch(e) { console.error(e); }
+    }
+
+    function closeDetail() {
+      showDetailModal.value = false;
+      detailTask.value = null;
+      reportData.value = null;
+    }
+
+    // ── Models ──
+    async function loadModels() {
+      try {
+        const resp = await fetch(api('/api/models'));
+        availableModels.value = await resp.json();
+      } catch(e) { console.error('Models load failed', e); }
+    }
+
+    // ── Training ──
+    async function openTrainModal() {
+      showTrainModal.value = true;
+      trainForm.file = null;
+      trainForm.taskId = '';
+      trainForm.statusMsg = '';
+      trainForm.training = false;
+      await loadAllTasks();
+    }
+    async function loadAllTasks() {
+      try {
+        const resp = await fetch(api('/api/tasks?page_size=100'));
+        const data = await resp.json();
+        allTasks.value = data.items || [];
+      } catch(e) {}
+    }
+
+    async function startTraining() {
+      if (!trainForm.file || !trainForm.taskId) return;
+      trainForm.training = true;
+      trainForm.statusMsg = '正在上传标注文件和训练...';
+      trainForm.statusType = 'info';
+      try {
+        const form = new FormData();
+        form.append('file', trainForm.file);
+        const uploadResp = await fetch(api(`/api/tasks/${trainForm.taskId}/datasets/labels`), { method: 'POST', body: form });
+        if (!uploadResp.ok) { const e = await uploadResp.json(); throw new Error(e.detail); }
+        const trainResp = await fetch(api(`/api/tasks/${trainForm.taskId}/train`), { method: 'POST' });
+        if (!trainResp.ok) { const e = await trainResp.json(); throw new Error(e.detail); }
+        trainForm.statusMsg = '训练完成！模型已保存。';
+        trainForm.statusType = 'success';
+        trainForm.training = false;
+        loadModels();
+      } catch(e) {
+        trainForm.training = false;
+        trainForm.statusMsg = '训练失败: ' + (e.message || '未知错误');
+        trainForm.statusType = 'error';
+      }
+    }
+
+    function downloadTemplate() {
+      const template = "complaint_id,petition_id,label\nC001,P001,1\nC002,P002,0\n";
+      const blob = new Blob(["﻿" + template], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = '标注样本模板.csv';
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+
+    function statusLabel(s) {
+      const labels = {
+        created: '已创建', data_uploaded: '已上传数据', recalled: '已召回',
+        trained: '已训练', inferred: '已推理', reported: '已生成报告'
+      };
+      return labels[s] || s;
+    }
+
+    return {
+      tab, dash, taskList, taskPage, taskTotal, taskTotalPages, taskQuery, taskStatusFilter,
+      showCreateModal, showTrainModal, showDetailModal, detailTask, reportData,
+      newTask, trainForm, availableModels, allTasks,
+      loadTasks, debounceSearch, refreshAfterCreate,
+      createAndRunInference, runInferenceFull, deleteTask,
+      showProgressModal, progressTask, progressData, stepOrder,
+      viewTaskDetail, viewReport, closeDetail,
+      startTraining, openTrainModal, downloadTemplate, statusLabel, loadAllTasks,
+      openProgressModal, closeProgressModal,
+    };
+  }
+}).mount('#app');
+</script>
+</body>
+</html>

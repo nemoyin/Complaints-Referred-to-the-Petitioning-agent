@@ -1,0 +1,16 @@
+{
+  "feature_cols": [
+    "entity_similarity",
+    "demand_similarity",
+    "event_similarity"
+  ],
+  "threshold": 0.7953730821609497,
+  "feature_importance": [
+    0.0,
+    0.4435756206512451,
+    0.5564243793487549
+  ],
+  "description": "TF-IDF特征训练的XGBoost (非BERT)",
+  "demand_mean": 0.06632594463186602,
+  "event_mean": 0.17426027564051527
+}

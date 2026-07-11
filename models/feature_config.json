@@ -1,0 +1,18 @@
+{
+  "feature_cols": [
+    "entity_similarity",
+    "demand_similarity",
+    "event_similarity"
+  ],
+  "threshold": 0.5,
+  "feature_importance": [
+    0.32742929458618164,
+    0.2609652280807495,
+    0.4116053879261017
+  ],
+  "feature_config": {
+    "entity_similarity": "Step 2 企业名精确/模糊匹配分数",
+    "demand_similarity": "Sentence-BERT 诉求段落余弦相似度",
+    "event_similarity": "Sentence-BERT 事件全文余弦相似度"
+  }
+}

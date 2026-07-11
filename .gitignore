@@ -1,0 +1,41 @@
+# ── 原始数据（太大，不入库） ──
+*.xlsx
+*.xls
+*.csv
+
+# ── 但保留手动测试数据 ──
+!data/manual_test_inputs/*.xlsx
+
+# ── 运行时数据（自动生成） ──
+web_runtime/
+
+# ── 中间产物（可重新生成） ──
+data/*.csv
+data/*.json
+data/*.txt
+outputs/
+
+# ── 本地汇报材料 ──
+完整报告/
+report/
+
+# ── Python ──
+__pycache__/
+*.pyc
+.pytest_cache
+
+# ── 本地 AI 配置 ──
+.codex/
+
+# ── 环境变量（含 API Key，不入库） ──
+.env
+
+# ── 日志 ──
+.server.log
+*.log
+
+# ── 系统文件 ──
+.DS_Store
+Thumbs.db
+
+*.txt
