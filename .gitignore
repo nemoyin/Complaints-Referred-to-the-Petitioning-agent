@@ -39,3 +39,12 @@ __pycache__/
 Thumbs.db
 
 *.txt
+
+*.md
+
+# ── 但保留项目文档 ──
+!README.md
+!投诉转信访匹配算法设计文档.md
+!CLAUDE.md
+!AGENTS.md
+!LOOP.md
