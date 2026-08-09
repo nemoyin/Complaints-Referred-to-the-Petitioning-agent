@@ -1,0 +1,39 @@
+# 原始数据（大文件）
+*.xlsx
+*.xls
+*.csv
+
+# 运行时数据
+web_runtime/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+
+# Git
+.git/
+.gitignore
+
+# 本地配置
+.codex/
+.vscode/
+.idea/
+
+# 日志
+*.log
+
+# 测试
+tests/
+
+# 输出产物
+outputs/
+report/
+完整报告/
+
+# 文本文件（保留 requirements.txt）
+*.txt
+!requirements.txt
+data/
+node_modules/

@@ -43,18 +43,22 @@ from .entity_extractor import (
 # ============================================================
 
 _bge_model = None
+_bge_load_attempted = False
 
 
 def _get_bge_model():
-    """Load BAAI/bge-small-zh-v1.5 once and cache (offline).
+    """Load BAAI/bge-small-zh-v1.5 once and cache.
 
-    Design doc §6.1: 24MB, 512-dim, GPU if available.
-    Uses local_files_only=True to skip network check.
+    Tries local files first. Falls back to TF-IDF if model unavailable.
     """
-    global _bge_model
-    if _bge_model is None:
-        from sentence_transformers import SentenceTransformer
-        _bge_model = SentenceTransformer("BAAI/bge-small-zh-v1.5", local_files_only=True)
+    global _bge_model, _bge_load_attempted
+    if _bge_model is None and not _bge_load_attempted:
+        _bge_load_attempted = True
+        try:
+            from sentence_transformers import SentenceTransformer
+            _bge_model = SentenceTransformer("BAAI/bge-small-zh-v1.5", local_files_only=True)
+        except Exception:
+            _bge_model = None  # Will fall back to TF-IDF
     return _bge_model
 
 # ============================================================
@@ -934,6 +938,54 @@ def run_inference(task_id: int) -> dict[str, Any]:
                  "complaint_text", "petition_content"]
     available_meta = [c for c in meta_cols if c in pairs.columns]
     results = results.merge(pairs[available_meta], on="pair_id", how="left", suffixes=("", "_recall"))
+
+    # Merge petition source metadata (内容分类, 标题, etc.) for domain classification
+    try:
+        petition_df = read_source(task_id, "petition")
+        petition_id_col = "信访件编号"
+        pet_meta_cols = ["信访件编号"]
+        for col in ["内容分类", "标题", "登记单位", "信访人姓名", "生日", "信访人证件号码",
+                    "信访类型", "所属系统", "信访目的", "信访日期", "信访人性别"]:
+            if col in petition_df.columns:
+                pet_meta_cols.append(col)
+        pet_meta = petition_df[pet_meta_cols].copy()
+        pet_meta["petition_id"] = pet_meta["信访件编号"].astype(str)
+        # Rename Chinese columns to standardized names
+        col_rename = {
+            "内容分类": "petition_category", "标题": "petition_title",
+            "登记单位": "registration_unit", "信访人姓名": "petition_name",
+            "生日": "birthday", "信访人证件号码": "id_number",
+            "信访类型": "petition_type", "所属系统": "petition_system",
+            "信访目的": "petition_purpose", "信访日期": "petition_time",
+            "信访人性别": "petition_gender",
+        }
+        pet_meta = pet_meta.rename(columns={k: v for k, v in col_rename.items() if k in pet_meta.columns})
+        merge_cols = ["petition_id"] + [v for k, v in col_rename.items() if k in petition_df.columns]
+        results = results.merge(pet_meta[merge_cols], on="petition_id", how="left", suffixes=("", "_pet"))
+    except Exception:
+        pass  # Non-critical: report can still work without petition metadata
+
+    # Merge complaint source metadata (satisfaction columns) for report table 7
+    try:
+        complaint_df = read_source(task_id, "complaint")
+        comp_meta_cols = ["工单编号"]
+        for col in ["态度满意情况", "结果满意情况", "评价内容", "回复部门", "来电时间"]:
+            if col in complaint_df.columns:
+                comp_meta_cols.append(col)
+        comp_meta = complaint_df[comp_meta_cols].copy()
+        comp_meta["complaint_id"] = comp_meta["工单编号"].astype(str)
+        comp_rename = {
+            "态度满意情况": "complaint_satisfaction_attitude",
+            "结果满意情况": "complaint_satisfaction_result",
+            "评价内容": "complaint_evaluation",
+            "回复部门": "complaint_dept",
+            "来电时间": "complaint_time",
+        }
+        comp_meta = comp_meta.rename(columns={k: v for k, v in comp_rename.items() if k in comp_meta.columns})
+        merge_cols = ["complaint_id"] + [v for k, v in comp_rename.items() if k in complaint_df.columns]
+        results = results.merge(comp_meta[merge_cols], on="complaint_id", how="left", suffixes=("", "_comp"))
+    except Exception:
+        pass
 
     inference_path = output_dir / "inference_results.csv"
     legacy_path = output_dir / "07_full_matching_results.csv"

@@ -20,6 +20,8 @@ def connect() -> Iterator[sqlite3.Connection]:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=5000")
     try:
         yield conn
         conn.commit()
@@ -61,6 +63,20 @@ def init_db() -> None:
                 task_id INTEGER NOT NULL,
                 artifact_type TEXT NOT NULL,
                 path TEXT NOT NULL,
+                metadata_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL,
+                FOREIGN KEY(task_id) REFERENCES tasks(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS reports (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                task_id INTEGER NOT NULL,
+                report_type TEXT NOT NULL DEFAULT 'enhanced_9table',
+                filter_threshold REAL NOT NULL DEFAULT 0.5,
+                pair_count INTEGER NOT NULL DEFAULT 0,
+                pdf_path TEXT,
+                html_path TEXT,
+                excel_path TEXT,
                 metadata_json TEXT NOT NULL DEFAULT '{}',
                 created_at TEXT NOT NULL,
                 FOREIGN KEY(task_id) REFERENCES tasks(id)
@@ -168,3 +184,57 @@ def add_artifact(task_id: int, artifact_type: str, path: Path, metadata: dict[st
             "INSERT INTO artifacts(task_id, artifact_type, path, metadata_json, created_at) VALUES (?, ?, ?, ?, ?)",
             (task_id, artifact_type, str(path), json.dumps(metadata or {}, ensure_ascii=False), now_iso()),
         )
+
+
+def add_report_record(
+    task_id: int,
+    report_type: str = "enhanced_9table",
+    filter_threshold: float = 0.5,
+    pair_count: int = 0,
+    pdf_path: str = "",
+    html_path: str = "",
+    excel_path: str = "",
+    metadata: dict[str, Any] | None = None,
+) -> int:
+    """Insert a report generation record and return its ID."""
+    with connect() as conn:
+        cur = conn.execute(
+            """INSERT INTO reports(task_id, report_type, filter_threshold, pair_count,
+               pdf_path, html_path, excel_path, metadata_json, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                task_id, report_type, filter_threshold, pair_count,
+                pdf_path, html_path, excel_path,
+                json.dumps(metadata or {}, ensure_ascii=False), now_iso(),
+            ),
+        )
+        return int(cur.lastrowid)
+
+
+def get_report_record(task_id: int) -> dict[str, Any] | None:
+    """Get the most recent report record for a task."""
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM reports WHERE task_id = ? ORDER BY id DESC LIMIT 1",
+            (task_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        record = dict(row)
+        record["metadata"] = json.loads(record.pop("metadata_json"))
+        return record
+
+
+def list_report_records(task_id: int) -> list[dict[str, Any]]:
+    """List all report records for a task."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM reports WHERE task_id = ? ORDER BY id DESC",
+            (task_id,),
+        ).fetchall()
+        records = []
+        for row in rows:
+            record = dict(row)
+            record["metadata"] = json.loads(record.pop("metadata_json"))
+            records.append(record)
+        return records

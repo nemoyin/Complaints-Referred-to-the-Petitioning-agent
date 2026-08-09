@@ -9,20 +9,24 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+# Thread safety lock for async task/report start
+_async_lock = threading.Lock()
+
+import numpy as np
 import pandas as pd
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from .config import PROJECT_ROOT, get_data_dir
+from .config import PROJECT_ROOT, get_data_dir, get_output_dir, get_report_dir
 from .database import create_task as db_create_task
-from .database import get_task, init_db, list_tasks
+from .database import get_task, init_db, list_tasks, get_report_record
 from .datasets import save_dataset_upload
 from .pipeline import FEATURE_COLUMNS, predict_risk, query_by_complaint, query_by_petition
 from .pipeline import run_inference, run_recall, run_train
-from .reports import generate_report
-from .schemas import TaskCreate, WarningInput
+from .reports import generate_report, get_enhanced_report_data, generate_enhanced_report
+from .schemas import TaskCreate, WarningInput, ReportGenerateRequest, SinglePredictRequest, BatchPredictRequest
 
 # ── Progress tracking (shared with pipeline.py) ──
 from .progress import _task_progress, add_log as _add_log
@@ -33,6 +37,19 @@ STEP_LABELS = {
     "feature": "特征提取",
     "predict": "模型推理",
     "report": "报告生成",
+}
+
+REPORT_STEP_ORDER = [f"table_{i}" for i in range(1, 10)]
+REPORT_STEP_LABELS = {
+    "table_1": "生成报告 1/9: 转化率表",
+    "table_2": "生成报告 2/9: 转化时间",
+    "table_3": "生成报告 3/9: 投诉次数",
+    "table_4": "生成报告 4/9: 年龄分布",
+    "table_5": "生成报告 5/9: 高频词",
+    "table_6": "生成报告 6/9: 登记层级",
+    "table_7": "生成报告 7/9: 化解率",
+    "table_8": "生成报告 8/9: 重复访",
+    "table_9": "生成报告 9/9: 层级变化",
 }
 
 
@@ -163,6 +180,24 @@ def _run_inference_async(task_id: int) -> None:
         _add_log(task_id, f"🔥 异常类型: {type(exc).__name__}")
         import traceback
         _add_log(task_id, traceback.format_exc()[:300])
+
+
+def _run_report_async(task_id: int, threshold: float, pair_ids: list[str] | None) -> None:
+    """Run enhanced report generation in background thread with progress tracking."""
+    from .progress import _report_progress, add_report_log as _rlog
+
+    try:
+        _rlog(task_id, "🚀 开始生成增强分析报告")
+        _rlog(task_id, f"筛选阈值: event_similarity >= {threshold}")
+
+        result = generate_enhanced_report(
+            task_id, threshold=threshold, pair_ids=pair_ids, progress_callback=True,
+        )
+        _rlog(task_id, f"✅ 报告生成完成，共 {result.get('pair_count', 0)} 对")
+    except Exception as exc:
+        from .progress import set_report_error
+        set_report_error(task_id, str(exc))
+        _rlog(task_id, f"🔥 报告生成失败: {exc}")
 
 
 def create_app() -> FastAPI:
@@ -352,12 +387,12 @@ def create_app() -> FastAPI:
         if get_task(task_id) is None:
             raise HTTPException(status_code=404, detail="task not found")
 
-        if task_id in _task_progress and _task_progress[task_id].get("stage") not in ("error", "done"):
-            raise HTTPException(status_code=400, detail="推理任务正在进行中")
-
-        _task_progress[task_id] = {"percent": 0, "stage": "queued", "message": "排队等待..."}
-        thread = threading.Thread(target=_run_inference_async, args=(task_id,), daemon=True)
-        thread.start()
+        with _async_lock:
+            if task_id in _task_progress and _task_progress[task_id].get("stage") not in ("error", "done"):
+                raise HTTPException(status_code=400, detail="推理任务正在进行中")
+            _task_progress[task_id] = {"percent": 0, "stage": "queued", "message": "排队等待..."}
+            thread = threading.Thread(target=_run_inference_async, args=(task_id,), daemon=True)
+            thread.start()
         return {"status": "ok", "task_id": task_id, "message": "推理已启动"}
 
     @app.get("/api/tasks/{task_id}/progress")
@@ -555,6 +590,295 @@ def create_app() -> FastAPI:
                 {"complaint_id": "C002", "petition_id": "P002", "label": 0},
             ],
         }
+
+    # ============================================================
+    # Match Pairs List (Feature 1)
+    # ============================================================
+
+    @app.get("/api/tasks/{task_id}/pairs")
+    def api_list_pairs(
+        task_id: int,
+        page: int = Query(1, ge=1),
+        page_size: int = Query(50, ge=1, le=200),
+        sort_by: str = Query("event_similarity"),
+        sort_order: str = Query("desc"),
+        min_similarity: float = Query(0.0, ge=0.0, le=1.0),
+        max_similarity: float = Query(1.0, ge=0.0, le=1.0),
+        risk_level: str = Query(""),
+        match_type: str = Query(""),
+        domain: str = Query(""),
+        q: str = Query(""),
+    ) -> dict[str, Any]:
+        """List match pairs with sorting, filtering, and pagination."""
+        import pandas as pd
+        from .domain_classifier import classify_domain
+
+        if get_task(task_id) is None:
+            raise HTTPException(status_code=404, detail="task not found")
+
+        output_dir = get_output_dir(task_id)
+        path = output_dir / "inference_results.csv"
+        if not path.exists():
+            raise HTTPException(status_code=404, detail="no inference results; run inference first")
+
+        try:
+            df = pd.read_csv(path)
+            # Only fillna for string columns; keep numeric as-is
+            str_cols = df.select_dtypes(include=['object']).columns
+            df[str_cols] = df[str_cols].fillna("")
+            num_cols = df.select_dtypes(include=['number']).columns
+            df[num_cols] = df[num_cols].fillna(0)
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Failed to read inference results: {e}")
+
+        # Filters
+        if "event_similarity" in df.columns:
+            df = df[(df["event_similarity"] >= min_similarity) & (df["event_similarity"] <= max_similarity)]
+
+        if risk_level and "risk_level" in df.columns:
+            df = df[df["risk_level"] == risk_level]
+        if match_type and "match_type" in df.columns:
+            df = df[df["match_type"] == match_type]
+        if q:
+            text_mask = pd.Series(False, index=df.index)
+            for col in ["complaint_text", "petition_content", "complaint_id", "petition_id"]:
+                if col in df.columns:
+                    text_mask |= df[col].astype(str).str.contains(q, na=False, case=False)
+            df = df[text_mask]
+
+        # Add domain column for filtering
+        cat_col = next((c for c in ["petition_category", "内容分类"] if c in df.columns), None)
+        if cat_col and cat_col in df.columns:
+            df["domain"] = df[cat_col].apply(classify_domain)
+        if domain and "domain" in df.columns:
+            df = df[df["domain"] == domain]
+
+        # Sort
+        sort_cols = ["entity_similarity", "demand_similarity", "event_similarity",
+                     "match_probability", "days_diff", "risk_level"]
+        if sort_by in sort_cols and sort_by in df.columns:
+            ascending = sort_order == "asc"
+            df = df.sort_values(sort_by, ascending=ascending)
+
+        # Paginate
+        total = int(len(df))
+        start = (page - 1) * page_size
+        end = start + page_size
+        page_df = df.iloc[start:end]
+
+        # Build response
+        cols = ["pair_id", "complaint_id", "petition_id", "entity_similarity",
+                "demand_similarity", "event_similarity", "match_probability",
+                "risk_level", "match_type", "days_diff", "company_match"]
+        if "domain" in df.columns:
+            cols.append("domain")
+        available = [c for c in cols if c in page_df.columns]
+
+        items = []
+        for _, row in page_df.iterrows():
+            item = {c: (round(float(row[c]), 4) if isinstance(row[c], (float, np.floating)) else str(row[c]))
+                    for c in available}
+            items.append(item)
+
+        return {
+            "items": items, "total": total, "page": page, "page_size": page_size,
+            "total_pages": max(1, (total + page_size - 1) // page_size),
+        }
+
+    # ============================================================
+    # Enhanced Report Generation (Features 2, 3, 4)
+    # ============================================================
+
+    @app.post("/api/tasks/{task_id}/report/async")
+    def api_report_async(task_id: int, body: ReportGenerateRequest) -> dict:
+        """Start async enhanced report generation."""
+        if get_task(task_id) is None:
+            raise HTTPException(status_code=404, detail="task not found")
+
+        from .progress import _report_progress
+        with _async_lock:
+            if task_id in _report_progress and _report_progress[task_id].get("stage") not in ("error", "done"):
+                raise HTTPException(status_code=400, detail="报告生成正在进行中")
+            _report_progress[task_id] = {"percent": 0, "stage": "queued", "message": "排队等待..."}
+            thread = threading.Thread(
+                target=_run_report_async,
+            args=(task_id, body.threshold, body.pair_ids),
+            daemon=True,
+        )
+        thread.start()
+        return {"status": "ok", "task_id": task_id, "message": "报告生成已启动"}
+
+    @app.get("/api/tasks/{task_id}/report/progress")
+    def api_report_progress(task_id: int) -> dict[str, Any]:
+        """Get report generation progress."""
+        from .progress import get_report_progress, REPORT_STEP_ORDER, REPORT_STEP_LABELS
+
+        progress = get_report_progress(task_id)
+        if progress is None:
+            return {
+                "task_id": task_id, "percent": 0, "stage": "unknown",
+                "message": "无进度信息", "logs": [],
+                "steps": {s: {"status": "pending", "label": REPORT_STEP_LABELS.get(s, s)}
+                          for s in REPORT_STEP_ORDER},
+            }
+
+        return {
+            "task_id": task_id,
+            "percent": progress.get("percent", 0),
+            "stage": progress.get("stage", "unknown"),
+            "table_idx": progress.get("table_idx", -1),
+            "message": progress.get("message", ""),
+            "logs": progress.get("logs", []),
+            "steps": progress.get("steps", {}),
+            "threshold": progress.get("threshold", 0.5),
+            "pair_count": progress.get("pair_count", 0),
+            "started_at": progress.get("started_at"),
+            "finished_at": progress.get("finished_at"),
+        }
+
+    @app.get("/api/tasks/{task_id}/report/data/enhanced")
+    def api_report_data_enhanced(task_id: int) -> dict[str, Any]:
+        """Return enhanced 9-table report data."""
+        if get_task(task_id) is None:
+            raise HTTPException(status_code=404, detail="task not found")
+        try:
+            return get_enhanced_report_data(task_id)
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/tasks/{task_id}/report/table/{table_id}")
+    def api_report_table(task_id: int, table_id: int,
+        domain: str = Query(""),
+    ) -> dict[str, Any]:
+        """Get data for a specific report table with filtering."""
+        if get_task(task_id) is None:
+            raise HTTPException(status_code=404, detail="task not found")
+        try:
+            data = get_enhanced_report_data(task_id)
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        table_keys = [
+            "conversion_rate", "time_to_petition", "complaint_counts",
+            "age_distribution", "top_keywords", "registration_level",
+            "resolution_rate", "repeat_visits", "repeat_level_changes",
+        ]
+        if table_id < 1 or table_id > 9:
+            raise HTTPException(status_code=400, detail="table_id must be 1-9")
+
+        key = table_keys[table_id - 1]
+        table_data = data.get(key, [])
+
+        # Filter by domain if applicable
+        if domain and isinstance(table_data, list):
+            table_data = [
+                row for row in table_data
+                if row.get("诉求类型", "") == domain or row.get("投诉类型", "") == domain
+            ]
+
+        return {"table_id": table_id, "data": table_data, "domains": list(
+            set(row.get("诉求类型", row.get("投诉类型", "")) for row in (data.get(key, []) if isinstance(data.get(key), list) else []))
+        )}
+
+    # ============================================================
+    # PDF Export (Feature 5)
+    # ============================================================
+
+    @app.get("/api/tasks/{task_id}/report/pdf")
+    def api_report_pdf(task_id: int) -> dict:
+        """Generate and return PDF report path."""
+        from .report_pdf import generate_report_pdf as gen_pdf
+
+        if get_task(task_id) is None:
+            raise HTTPException(status_code=404, detail="task not found")
+        try:
+            result = gen_pdf(task_id)
+            return result
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    @app.get("/api/tasks/{task_id}/report/pdf/status")
+    def api_report_pdf_status(task_id: int) -> dict:
+        """Check if PDF report exists."""
+        record = get_report_record(task_id)
+        if record and record.get("pdf_path"):
+            return {"status": "ready", "pdf_path": record["pdf_path"]}
+        return {"status": "not_found"}
+
+    # ============================================================
+    # Model Evaluation (Feature 6)
+    # ============================================================
+
+    @app.get("/api/models/{model_name}/evaluation")
+    def api_model_evaluation(model_name: str) -> dict[str, Any]:
+        """Compute and return model evaluation metrics."""
+        from .model_eval import evaluate_model as eval_model
+        from .database import connect as db_connect
+
+        # Find a task that has labeled data for this model
+        with db_connect() as conn:
+            # Find tasks with labels datasets
+            rows = conn.execute(
+                "SELECT task_id FROM datasets WHERE source_type='labels' ORDER BY task_id DESC LIMIT 1"
+            ).fetchall()
+            if not rows:
+                return {"error": "没有找到包含标注数据的任务，请先上传标注数据"}
+
+            task_id = int(rows[0]["task_id"])
+
+        try:
+            return eval_model(task_id)
+        except Exception as exc:
+            return {"error": str(exc)}
+
+    @app.get("/api/tasks/{task_id}/model/evaluation")
+    def api_task_model_evaluation(task_id: int) -> dict[str, Any]:
+        """Evaluate the model associated with a specific task."""
+        from .model_eval import evaluate_model as eval_model
+
+        if get_task(task_id) is None:
+            raise HTTPException(status_code=404, detail="task not found")
+        try:
+            return eval_model(task_id)
+        except Exception as exc:
+            return {"error": str(exc)}
+
+    # ============================================================
+    # Single Prediction (Feature 7)
+    # ============================================================
+
+    @app.post("/api/predict/single")
+    def api_single_predict(body: SinglePredictRequest) -> dict:
+        """Predict conversion probability for a single complaint text."""
+        from .single_predict import predict_from_text
+
+        try:
+            return predict_from_text(body.complaint_text, model_name=body.model_name)
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    @app.post("/api/predict/batch")
+    def api_batch_predict(body: BatchPredictRequest) -> dict:
+        """Batch predict for multiple complaints."""
+        from .single_predict import predict_from_text
+
+        results = []
+        for req in body.complaints:
+            try:
+                results.append(predict_from_text(req.complaint_text, model_name=req.model_name))
+            except Exception as exc:
+                results.append({"error": str(exc)})
+        return {"count": len(results), "results": results}
+
+    # ============================================================
+    # Domain Config (for frontend)
+    # ============================================================
+
+    @app.get("/api/domain-config")
+    def api_domain_config() -> dict[str, Any]:
+        """Return domain configuration for frontend use."""
+        from .domain_classifier import get_domain_config
+        return get_domain_config()
 
     @app.get("/", response_class=HTMLResponse)
     def index() -> str:

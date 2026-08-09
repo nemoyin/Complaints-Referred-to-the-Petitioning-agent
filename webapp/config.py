@@ -24,3 +24,11 @@ def get_upload_dir(task_id: int) -> Path:
 
 def get_output_dir(task_id: int) -> Path:
     return get_task_dir(task_id) / "outputs"
+
+
+def get_report_dir(task_id: int) -> Path:
+    return get_output_dir(task_id) / "reports"
+
+
+def get_domain_config_path() -> Path:
+    return Path(__file__).parent / "domain_config.json"
