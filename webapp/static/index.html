@@ -18,6 +18,7 @@
       <a :class="{active: tab === 'pairs'}" @click="tab='pairs'"><i class="fas fa-link"></i>&nbsp; 匹配对</a>
       <a :class="{active: tab === 'reports'}" @click="tab='reports'"><i class="fas fa-file-alt"></i>&nbsp; 分析报告</a>
       <a :class="{active: tab === 'models'}" @click="tab='models'"><i class="fas fa-brain"></i>&nbsp; 模型管理</a>
+      <a href="/labeling" target="_blank" style="margin-left:auto;"><i class="fas fa-tag"></i>&nbsp; 标注工具</a>
     </nav>
   </header>
 
@@ -70,7 +71,7 @@
           </select>
         </div>
         <div class="toolbar-right">
-          <button class="btn btn-primary" @click="showCreateModal = true"><i class="fas fa-plus"></i> 新建推理任务</button>
+          <button class="btn btn-primary" @click="openCreateModal"><i class="fas fa-plus"></i> 新建推理任务</button>
         </div>
       </div>
       <div class="card">
@@ -87,6 +88,7 @@
                 <td>
                   <div class="action-btns">
                     <button class="btn btn-outline btn-sm" @click="runInferenceFull(t)" :disabled="t._running"><i class="fas fa-play"></i> 推理</button>
+                    <a :href="'/labeling?task_id=' + t.id" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none;"><i class="fas fa-tag"></i> 标注</a>
                     <button class="btn btn-outline btn-sm" @click="tab='pairs'; loadPairs(t.id, 1)"><i class="fas fa-link"></i> 匹配对</button>
                     <button class="btn btn-outline btn-sm" @click="tab='reports'; loadReportData(t.id)"><i class="fas fa-file-alt"></i> 报告</button>
                     <button class="btn btn-danger btn-sm" @click="deleteTask(t)"><i class="fas fa-trash"></i></button>
@@ -319,6 +321,13 @@
       <div class="card">
         <div class="card-header"><h2><i class="fas fa-magic"></i> 单条投诉预测</h2></div>
         <div class="form-group">
+          <label>推理模型 <span style="font-weight:normal;color:#6b7280;font-size:12px;">（可选，留空使用启发式规则）</span></label>
+          <select v-model="predictModel" class="filter-select" style="width:100%;">
+            <option value="">启发式规则（关键词 + 领域历史转化率）</option>
+            <option v-for="m in availableModels" :key="m.name" :value="m.name">{{ m.name }} ({{ m.algorithm }})</option>
+          </select>
+        </div>
+        <div class="form-group">
           <label>投诉内容</label>
           <textarea v-model="predictText" rows="5" placeholder="请输入投诉文本内容..." style="width:100%;"></textarea>
         </div>
@@ -353,6 +362,13 @@
         <div class="form-group"><label>任务名称</label><input v-model="newTask.name" /></div>
         <div class="form-group"><label>投诉数据文件</label><input type="file" @change="e => newTask.complaintFile = e.target.files[0]" accept=".xlsx,.xls,.csv" /></div>
         <div class="form-group"><label>信访数据文件</label><input type="file" @change="e => newTask.petitionFile = e.target.files[0]" accept=".xlsx,.xls,.csv" /></div>
+        <div class="form-group">
+          <label>推理模型 <span style="font-weight:normal;color:#6b7280;font-size:12px;">（可选，留空使用默认）</span></label>
+          <select v-model="newTask.modelName" class="filter-select" style="width:100%;">
+            <option value="">默认（自动选择：任务模型 → 预训练 → 加权评分）</option>
+            <option v-for="m in availableModels" :key="m.name" :value="m.name">{{ m.name }} ({{ m.algorithm }}, 阈值{{ m.threshold }})</option>
+          </select>
+        </div>
         <div v-if="newTask.uploading" class="alert alert-info"><i class="fas fa-spinner fa-spin"></i> 上传中...</div>
         <div v-if="newTask.error" class="alert alert-error">{{ newTask.error }}</div>
         <div v-if="newTask.success" class="alert alert-success">推理完成！<button class="btn btn-sm btn-outline mt-8" @click="showCreateModal = false; loadTasks(1)">关闭</button></div>
@@ -458,6 +474,7 @@ createApp({
     onMounted(() => {
       d.loadDashboard();
       inf.loadTasks(1);
+      inf.loadModels();
       mdl.loadModels();
     });
 

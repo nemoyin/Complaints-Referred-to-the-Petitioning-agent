@@ -94,7 +94,7 @@ select { padding: 6px 12px; border: 1px solid #ccc; border-radius: 6px; font-siz
 <div class="header">
   <div>
     <h1>投诉→信访匹配标注工具</h1>
-    <span style="font-size:12px;opacity:0.8">双模式：在线标注 + Excel离线导入</span>
+    <span style="font-size:12px;opacity:0.8" id="header-subtitle">双模式：平台任务标注 + Excel离线导入</span>
   </div>
   <div class="stats">
     <div class="stat-item"><div class="stat-num" id="stat-total">-</div><div class="stat-label">总候选对</div></div>
@@ -122,6 +122,12 @@ select { padding: 6px 12px; border: 1px solid #ccc; border-radius: 6px; font-siz
   <span class="progress" id="progress-text">0 / 0</span>
   <button class="btn btn-outline" onclick="goToNext()">下一条 ▶</button>
   <span style="flex:1"></span>
+  <select id="task-selector" onchange="onTaskSelect(this.value)" style="min-width:200px;">
+    <option value="">-- 选择平台任务加载数据 --</option>
+  </select>
+  <span id="api-status" style="font-size:11px;color:#888;"></span>
+  <button class="btn btn-outline" onclick="loadTaskData(currentTaskId, true)" id="btn-load-more" style="display:none;">📥 加载更多</button>
+  <button class="btn btn-success" onclick="saveToServer()" id="btn-save-server" disabled>💾 保存到平台</button>
   <button class="btn btn-outline" onclick="exportExcel()">📥 导出Excel</button>
   <button class="btn btn-primary" onclick="showImportModal()">📤 导入Excel</button>
   <button class="btn btn-outline" onclick="downloadTemplate()">📄 下载模板</button>
@@ -211,25 +217,173 @@ let filteredIndices = [];
 let currentIdx = 0;
 let labels = {};   // {pair_id: '1'|'0'|'skip'}
 let remarks = {};
+let apiBase = '';  // base URL for API calls
+let currentTaskId = null;
 
 // ============================================================
-// 初始化 - 从CSV加载数据
+// 初始化 - 支持 API 模式或本地 CSV 模式
 // ============================================================
 async function init() {
-  try {
-    // 尝试从本地加载
-    const resp = await fetch('data/03_candidate_pairs.csv');
-    if (resp.ok) {
-      const text = await resp.text();
-      parseCSV(text);
-    } else {
-      document.getElementById('complaint-panel').innerHTML =
-        '<div style="padding:40px;text-align:center;color:#888;">请将 03_candidate_pairs.csv 放在 data/ 目录下<br>或使用 Excel 导入功能加载数据</div>';
-    }
-  } catch(e) {
-    console.log('无法自动加载CSV，使用手动导入:', e.message);
+  // Detect base URL (same origin when served by FastAPI)
+  apiBase = window.location.origin;
+
+  // Check for ?task_id=X in URL
+  const params = new URLSearchParams(window.location.search);
+  const taskId = params.get('task_id');
+  if (taskId) {
+    await loadTaskData(parseInt(taskId));
   }
+
+  // Load task list for selector
+  loadTaskList();
+
   updateStats();
+}
+
+async function loadTaskList() {
+  try {
+    const resp = await fetch(apiBase + '/api/tasks?page_size=100');
+    const data = await resp.json();
+    const sel = document.getElementById('task-selector');
+    // Keep first option
+    sel.innerHTML = '<option value="">-- 选择平台任务加载数据 --</option>';
+    (data.items || []).forEach(t => {
+      const opt = document.createElement('option');
+      opt.value = t.id;
+      opt.textContent = `#${t.id} ${t.name} (${statusLabel(t.status)})`;
+      if (currentTaskId === t.id) opt.selected = true;
+      sel.appendChild(opt);
+    });
+  } catch(e) {
+    console.log('加载任务列表失败:', e);
+  }
+}
+
+function statusLabel(s) {
+  const m = {created:'已创建',data_uploaded:'已上传',recalled:'已召回',trained:'已训练',inferred:'已推理',reported:'已报告'};
+  return m[s] || s;
+}
+
+async function onTaskSelect(taskId) {
+  if (!taskId) return;
+  currentTaskId = parseInt(taskId);
+  // Update URL without reload
+  const url = new URL(window.location);
+  url.searchParams.set('task_id', taskId);
+  window.history.replaceState({}, '', url);
+  await loadTaskData(currentTaskId);
+}
+
+let labelingPageSize = 500;
+let labelingOffset = 0;
+let labelingTotal = 0;
+
+async function loadTaskData(taskId, append=false) {
+  const statusEl = document.getElementById('api-status');
+  statusEl.textContent = append ? '加载更多...' : '加载中...';
+  statusEl.style.color = '#d69e2e';
+  if (!append) {
+    labelingOffset = 0;
+    allPairs = [];
+    labels = {};
+    remarks = {};
+  }
+  try {
+    const resp = await fetch(
+      `${apiBase}/api/tasks/${taskId}/pairs/labeling?limit=${labelingPageSize}&offset=${labelingOffset}`
+    );
+    if (!resp.ok) {
+      const err = await resp.json();
+      throw new Error(err.detail || '加载失败');
+    }
+    const data = await resp.json();
+    labelingTotal = data.total || 0;
+    const newPairs = data.pairs || [];
+    if (append) {
+      const startIdx = allPairs.length;
+      newPairs.forEach((p, i) => {
+        allPairs.push(p);
+        if (p.label && p.label.trim()) {
+          labels[startIdx + i] = p.label.trim();
+        }
+        if (p.remark && p.remark.trim()) {
+          remarks[startIdx + i] = p.remark.trim();
+        }
+      });
+    } else {
+      allPairs = newPairs;
+      labels = {};
+      remarks = {};
+      newPairs.forEach((p, i) => {
+        if (p.label && p.label.trim()) {
+          labels[i] = p.label.trim();
+        }
+        if (p.remark && p.remark.trim()) {
+          remarks[i] = p.remark.trim();
+        }
+      });
+    }
+    labelingOffset += newPairs.length;
+    currentTaskId = taskId;
+    const hasMore = allPairs.length < labelingTotal;
+    document.getElementById('header-subtitle').textContent =
+      `平台任务 #${taskId} — 已加载 ${allPairs.length} / ${labelingTotal} 条` +
+      (hasMore ? ' (点击"加载更多")' : '');
+    document.getElementById('btn-save-server').disabled = false;
+    document.getElementById('btn-load-more').style.display = hasMore ? '' : 'none';
+    statusEl.textContent = `✅ #${taskId}`;
+    statusEl.style.color = '#38a169';
+    applyFilter();
+  } catch(e) {
+    statusEl.textContent = '❌ ' + e.message;
+    statusEl.style.color = '#e53e3e';
+    console.error(e);
+  }
+}
+
+async function saveToServer() {
+  if (!currentTaskId) {
+    alert('请先从上方下拉框选择一个平台任务');
+    return;
+  }
+  saveProgress();  // sync labels into allPairs
+  const labelRecords = [];
+  for (const [idx, label] of Object.entries(labels)) {
+    if (label === 'skip') continue;
+    labelRecords.push({
+      pair_id: allPairs[idx].pair_id || '',
+      label: label,
+      remark: remarks[idx] || '',
+    });
+  }
+  if (!labelRecords.length) {
+    alert('没有可保存的标注数据');
+    return;
+  }
+
+  const statusEl = document.getElementById('api-status');
+  statusEl.textContent = '保存中...';
+  statusEl.style.color = '#d69e2e';
+  try {
+    const resp = await fetch(`${apiBase}/api/tasks/${currentTaskId}/labels`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ labels: labelRecords }),
+    });
+    if (!resp.ok) {
+      const err = await resp.json();
+      throw new Error(err.detail || '保存失败');
+    }
+    const result = await resp.json();
+    statusEl.textContent = `✅ ${result.message}`;
+    statusEl.style.color = '#38a169';
+    setTimeout(() => {
+      statusEl.textContent = `✅ 已加载 #${currentTaskId}`;
+    }, 3000);
+  } catch(e) {
+    statusEl.textContent = '❌ ' + e.message;
+    statusEl.style.color = '#e53e3e';
+  }
 }
 
 function parseCSV(text) {

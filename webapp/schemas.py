@@ -20,6 +20,11 @@ class ReportGenerateRequest(BaseModel):
     pair_ids: list[str] | None = Field(None, description="指定匹配对ID列表，None表示使用全部高于阈值的匹配对")
 
 
+class InferenceRequest(BaseModel):
+    """Request to start async inference with optional model selection."""
+    model_name: str = Field(default="", description="模型名称，空字符串使用默认降级链（任务模型→预训练→加权评分）")
+
+
 class SinglePredictRequest(BaseModel):
     """Request to predict conversion probability for a single complaint."""
     complaint_text: str = Field(min_length=1, max_length=10000, description="投诉文本内容")

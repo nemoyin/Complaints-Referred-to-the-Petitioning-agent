@@ -11,6 +11,7 @@ window._modules.inference = {
 
     const showCreateModal = Vue.ref(false);
     const newTask = Vue.reactive({ name: '投诉转信访分析任务', complaintFile: null, petitionFile: null, modelName: '', uploading: false, running: false, progress: 0, progressMsg: '', error: '', success: false });
+    const availableModels = Vue.ref([]);
 
     const showProgressModal = Vue.ref(false);
     const progressTask = Vue.ref(null);
@@ -33,6 +34,26 @@ window._modules.inference = {
 
     function debounceSearch() { clearTimeout(searchTimer); searchTimer = setTimeout(() => loadTasks(1), 300); }
 
+    async function loadModels() {
+      try {
+        const r = await fetch('/api/models');
+        availableModels.value = await r.json();
+      } catch(e) { console.error(e); }
+    }
+
+    function openCreateModal() {
+      // Reset form
+      newTask.name = '投诉转信访分析任务';
+      newTask.complaintFile = null;
+      newTask.petitionFile = null;
+      newTask.modelName = '';
+      newTask.uploading = false;
+      newTask.error = '';
+      newTask.success = false;
+      showCreateModal.value = true;
+      loadModels();  // Refresh model list
+    }
+
     async function createAndRunInference() {
       if (!newTask.complaintFile || !newTask.petitionFile) { newTask.error = '请选择投诉和信访数据文件'; return; }
       newTask.error = ''; newTask.uploading = true;
@@ -44,7 +65,11 @@ window._modules.inference = {
           await fetch(`/api/tasks/${taskId}/datasets/${type}`, { method: 'POST', body: form });
         }
         newTask.uploading = false;
-        const inferResp = await fetch(`/api/tasks/${taskId}/inference/async`, { method: 'POST' });
+        const inferResp = await fetch(`/api/tasks/${taskId}/inference/async`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model_name: newTask.modelName || '' }),
+        });
         if (!inferResp.ok) { const e = await inferResp.json(); throw new Error(e.detail); }
         const fakeTask = { id: taskId, name: newTask.name, _running: true };
         showCreateModal.value = false;
@@ -101,7 +126,7 @@ window._modules.inference = {
     function formatStatusClass(s) { return 'badge-' + s; }
 
     return { taskList, taskPage, taskTotal, taskTotalPages, taskQuery, taskStatusFilter, loadTasks, debounceSearch,
-      showCreateModal, newTask, createAndRunInference, runInferenceFull, deleteTask,
+      showCreateModal, newTask, availableModels, loadModels, openCreateModal, createAndRunInference, runInferenceFull, deleteTask,
       showProgressModal, progressTask, progressData, stepOrder, openProgressModal, closeProgressModal, retryInference,
       statusLabel, formatStatusClass };
   }

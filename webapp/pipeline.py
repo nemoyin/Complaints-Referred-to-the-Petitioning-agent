@@ -820,19 +820,50 @@ def run_train(task_id: int) -> dict[str, Any]:
             "artifacts": {"model": str(output_dir / "model.pkl"), "config": str(output_dir / "model_config.json")}}
 
 
-def load_model(task_id: int) -> tuple[Any, dict[str, Any]]:
-    """Load trained model and config, auto-train if missing.
+def load_model(task_id: int, model_name: str = "") -> tuple[Any, dict[str, Any]]:
+    """Load trained model and config.
 
-    Fallback chain:
-    1. Task-specific trained model (model.pkl)
-    2. Project-level pre-trained model (models/xgboost_matcher.pkl)
-    3. WeightedScoreModel (no training required)
+    Priority:
+    1. Explicit model_name → load from models/{model_name}.pkl
+    2. Task-specific trained model (model.pkl)
+    3. Auto-train with labels if available
+    4. Project-level pre-trained model (models/xgboost_matcher.pkl)
+    5. WeightedScoreModel fallback
+
+    Args:
+        task_id: Task ID for task-specific model paths.
+        model_name: If non-empty, load models/{model_name}.pkl explicitly.
     """
     from .config import PROJECT_ROOT
 
     output_dir = get_output_dir(task_id)
     model_path = output_dir / "model.pkl"
     config_path = output_dir / "model_config.json"
+
+    # ── Explicit model selection ──
+    if model_name:
+        explicit_path = PROJECT_ROOT / "models" / f"{model_name}.pkl"
+        if not explicit_path.exists():
+            raise FileNotFoundError(f"指定模型不存在: models/{model_name}.pkl")
+        with explicit_path.open("rb") as f:
+            model = pickle.load(f)
+        # Load matching config if available
+        explicit_cfg_path = PROJECT_ROOT / "models" / f"{model_name}.json"
+        if explicit_cfg_path.exists():
+            config = json.loads(explicit_cfg_path.read_text(encoding="utf-8"))
+        else:
+            config = {
+                "feature_columns": FEATURE_COLUMNS,
+                "threshold": 0.5,
+                "algorithm": "xgboost",
+                "note": f"使用指定模型 models/{model_name}.pkl",
+            }
+        # Cache a copy for this task
+        output_dir.mkdir(parents=True, exist_ok=True)
+        with model_path.open("wb") as f:
+            pickle.dump(model, f)
+        config_path.write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8")
+        return model, config
 
     # Found task-specific model → use it
     if model_path.exists() and config_path.exists():
@@ -911,11 +942,11 @@ def _train_and_save_model(task_id: int) -> tuple[Any, dict[str, Any]]:
     return model, config
 
 
-def run_inference(task_id: int) -> dict[str, Any]:
+def run_inference(task_id: int, model_name: str = "") -> dict[str, Any]:
     """Stage ④: Full inference with XGBoost model (or constant fallback)."""
     output_dir = get_output_dir(task_id)
     features = build_feature_matrix(task_id)
-    model, config = load_model(task_id)
+    model, config = load_model(task_id, model_name=model_name)
 
     probabilities = [
         float(v[1]) for v in model.predict_proba(features[FEATURE_COLUMNS])

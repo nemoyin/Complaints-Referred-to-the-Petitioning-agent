@@ -26,7 +26,7 @@ from .datasets import save_dataset_upload
 from .pipeline import FEATURE_COLUMNS, predict_risk, query_by_complaint, query_by_petition
 from .pipeline import run_inference, run_recall, run_train
 from .reports import generate_report, get_enhanced_report_data, generate_enhanced_report
-from .schemas import TaskCreate, WarningInput, ReportGenerateRequest, SinglePredictRequest, BatchPredictRequest
+from .schemas import TaskCreate, WarningInput, ReportGenerateRequest, InferenceRequest, SinglePredictRequest, BatchPredictRequest
 
 # ── Progress tracking (shared with pipeline.py) ──
 from .progress import _task_progress, add_log as _add_log
@@ -108,11 +108,13 @@ def _set_done(task_id: int) -> None:
     prog["finished_at"] = datetime.now().isoformat(timespec="seconds")
 
 
-def _run_inference_async(task_id: int) -> None:
+def _run_inference_async(task_id: int, model_name: str = "") -> None:
     """Run full inference pipeline in background thread with detailed logs."""
     _init_progress(task_id)
     _add_log(task_id, "🚀 推理任务已启动")
     _add_log(task_id, f"任务ID: {task_id}")
+    if model_name:
+        _add_log(task_id, f"🔧 使用模型: {model_name}")
 
     try:
         # ── Stage 1: Recall (skip if already done) ──
@@ -145,7 +147,7 @@ def _run_inference_async(task_id: int) -> None:
         _add_log(task_id, "开始特征提取：计算实体相似度、诉求相似度、事件相似度...")
         t0 = time.time()
         _task_progress[task_id]["percent"] = 20
-        inference_result = run_inference(task_id)
+        inference_result = run_inference(task_id, model_name=model_name)
         elapsed = time.time() - t0
         _add_log(task_id, f"✅ 特征提取 + 推理完成！耗时 {elapsed:.1f}s")
         infer_summary = inference_result.get("summary", {})
@@ -373,25 +375,27 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/tasks/{task_id}/inference")
-    def api_inference(task_id: int) -> dict:
+    def api_inference(task_id: int, body: InferenceRequest | None = None) -> dict:
         if get_task(task_id) is None:
             raise HTTPException(status_code=404, detail="task not found")
+        model_name = body.model_name if body else ""
         try:
-            return run_inference(task_id)
+            return run_inference(task_id, model_name=model_name)
         except (FileNotFoundError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/tasks/{task_id}/inference/async")
-    def api_inference_async(task_id: int) -> dict:
+    def api_inference_async(task_id: int, body: InferenceRequest | None = None) -> dict:
         """Start async inference with progress tracking."""
         if get_task(task_id) is None:
             raise HTTPException(status_code=404, detail="task not found")
+        model_name = body.model_name if body else ""
 
         with _async_lock:
             if task_id in _task_progress and _task_progress[task_id].get("stage") not in ("error", "done"):
                 raise HTTPException(status_code=400, detail="推理任务正在进行中")
             _task_progress[task_id] = {"percent": 0, "stage": "queued", "message": "排队等待..."}
-            thread = threading.Thread(target=_run_inference_async, args=(task_id,), daemon=True)
+            thread = threading.Thread(target=_run_inference_async, args=(task_id, model_name), daemon=True)
             thread.start()
         return {"status": "ok", "task_id": task_id, "message": "推理已启动"}
 
@@ -589,6 +593,190 @@ def create_app() -> FastAPI:
                 {"complaint_id": "C001", "petition_id": "P001", "label": 1},
                 {"complaint_id": "C002", "petition_id": "P002", "label": 0},
             ],
+        }
+
+    # ============================================================
+    # Labeling Tool APIs
+    # ============================================================
+
+    @app.get("/api/tasks/{task_id}/pairs/labeling")
+    def api_pairs_for_labeling(
+        task_id: int,
+        limit: int = Query(500, ge=1, le=5000, description="Max pairs to return"),
+        offset: int = Query(0, ge=0, description="Starting offset"),
+    ) -> dict[str, Any]:
+        """Return enriched candidate pairs for the labeling tool.
+
+        Merges candidate_pairs.csv with full complaint/petition metadata.
+        Supports pagination via limit/offset.
+        """
+        from .pipeline import load_or_create_pairs, read_source
+
+        if get_task(task_id) is None:
+            raise HTTPException(status_code=404, detail="task not found")
+
+        try:
+            pairs = load_or_create_pairs(task_id)
+        except (FileNotFoundError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        total_pairs = int(len(pairs))
+
+        # Slice for pagination
+        pairs = pairs.iloc[offset:offset + limit]
+
+        # Load source data for metadata enrichment
+        complaints = read_source(task_id, "complaint")
+        petitions = read_source(task_id, "petition")
+
+        # Build complaint metadata map
+        comp_id_col = "工单编号"
+        comp_cols = [comp_id_col]
+        for col in ["来电时间", "投诉内容", "来电内容", "办理单位",
+                     "态度满意度", "结果满意度", "投诉类型", "来电类别"]:
+            if col in complaints.columns:
+                comp_cols.append(col)
+        comp_meta = complaints[comp_cols].copy()
+        comp_meta["complaint_id"] = comp_meta[comp_id_col].astype(str)
+
+        # Build petition metadata map
+        pet_id_col = "信访件编号"
+        pet_cols = [pet_id_col]
+        for col in ["标题", "内容分类", "概况信息", "投诉内容", "信访目的",
+                     "所属系统", "信访人姓名", "信访日期", "登记单位"]:
+            if col in petitions.columns:
+                pet_cols.append(col)
+        pet_meta = petitions[pet_cols].copy()
+        pet_meta["petition_id"] = pet_meta[pet_id_col].astype(str)
+
+        # Merge
+        enriched = pairs.merge(
+            comp_meta.drop(columns=[comp_id_col], errors="ignore"),
+            on="complaint_id", how="left", suffixes=("", "_comp")
+        ).merge(
+            pet_meta.drop(columns=[pet_id_col], errors="ignore"),
+            on="petition_id", how="left", suffixes=("", "_pet")
+        )
+
+        # Rename key columns to labeling-tool-friendly names
+        rename = {}
+        if "来电时间" in enriched.columns:
+            rename["来电时间"] = "complaint_time"
+        if "投诉内容" in enriched.columns:
+            rename["投诉内容"] = "complaint_text"
+        elif "来电内容" in enriched.columns:
+            rename["来电内容"] = "complaint_text"
+        if "办理单位" in enriched.columns:
+            rename["办理单位"] = "complaint_dept"
+        if "态度满意度" in enriched.columns:
+            rename["态度满意度"] = "complaint_satisfaction_attitude"
+        if "结果满意度" in enriched.columns:
+            rename["结果满意度"] = "complaint_satisfaction_result"
+        if "标题" in enriched.columns:
+            rename["标题"] = "petition_title"
+        if "内容分类" in enriched.columns:
+            rename["内容分类"] = "petition_category"
+        if "概况信息" in enriched.columns:
+            rename["概况信息"] = "petition_summary"
+        if "信访人姓名" in enriched.columns:
+            rename["信访人姓名"] = "petition_name"
+        if "信访日期" in enriched.columns:
+            rename["信访日期"] = "petition_time"
+        if "信访目的" in enriched.columns:
+            rename["信访目的"] = "petition_purpose"
+        if "所属系统" in enriched.columns:
+            rename["所属系统"] = "petition_system"
+        enriched.rename(columns=rename, inplace=True)
+
+        # Fill missing
+        for col in ["complaint_time", "complaint_dept", "complaint_satisfaction_attitude",
+                     "complaint_satisfaction_result", "petition_title", "petition_category",
+                     "petition_summary", "petition_name", "petition_time",
+                     "petition_purpose", "petition_system"]:
+            if col not in enriched.columns:
+                enriched[col] = ""
+
+        enriched = enriched.fillna("")
+
+        # Add label/remark columns if not present
+        if "label" not in enriched.columns:
+            enriched["label"] = ""
+        if "remark" not in enriched.columns:
+            enriched["remark"] = ""
+
+        # Convert to records
+        records = []
+        for _, row in enriched.iterrows():
+            rec = {}
+            for col in enriched.columns:
+                val = row[col]
+                if isinstance(val, (np.floating, float)):
+                    if pd.isna(val):
+                        rec[col] = None
+                    else:
+                        rec[col] = round(float(val), 6)
+                elif isinstance(val, (np.integer,)):
+                    rec[col] = int(val) if not pd.isna(val) else None
+                else:
+                    rec[col] = str(val)
+            records.append(rec)
+
+        return {
+            "task_id": task_id,
+            "total": total_pairs,
+            "returned": len(records),
+            "limit": limit,
+            "offset": offset,
+            "columns": list(enriched.columns),
+            "pairs": records,
+        }
+
+    @app.post("/api/tasks/{task_id}/labels")
+    def api_save_labels(task_id: int, body: dict[str, Any]) -> dict:
+        """Save labeled pairs as a labels dataset for the task.
+
+        Expects: {"labels": [{"pair_id": "...", "label": "1"|"0"|"skip", "remark": "..."}, ...]}
+        """
+        import pandas as pd
+
+        if get_task(task_id) is None:
+            raise HTTPException(status_code=404, detail="task not found")
+
+        label_records = body.get("labels", [])
+        if not label_records:
+            raise HTTPException(status_code=400, detail="No labels provided")
+
+        # Build labels DataFrame
+        rows = []
+        for rec in label_records:
+            pair_id = rec.get("pair_id", "")
+            label = rec.get("label", "")
+            if not pair_id or not label:
+                continue
+            # Parse pair_id back to complaint_id and petition_id
+            parts = str(pair_id).split("__", 1)
+            rows.append({
+                "complaint_id": parts[0] if len(parts) > 0 else "",
+                "petition_id": parts[1] if len(parts) > 1 else "",
+                "pair_id": str(pair_id),
+                "label": str(label),
+                "remark": str(rec.get("remark", "")),
+            })
+
+        if not rows:
+            raise HTTPException(status_code=400, detail="No valid labels")
+
+        labels_df = pd.DataFrame(rows)
+
+        # Save as labels dataset (reuses existing dataset upload mechanism)
+        from .datasets import save_dataset_dataframe
+        result = save_dataset_dataframe(task_id, "labels", labels_df)
+
+        return {
+            "status": "ok",
+            "task_id": task_id,
+            "saved": len(rows),
+            "message": f"已保存 {len(rows)} 条标注",
         }
 
     # ============================================================
@@ -879,6 +1067,14 @@ def create_app() -> FastAPI:
         """Return domain configuration for frontend use."""
         from .domain_classifier import get_domain_config
         return get_domain_config()
+
+    @app.get("/labeling", response_class=HTMLResponse)
+    def labeling_tool() -> str:
+        """Serve the labeling tool HTML page."""
+        labeling_path = PROJECT_ROOT / "code" / "04_labeling_tool.html"
+        if not labeling_path.exists():
+            raise HTTPException(status_code=404, detail="标注工具页面不存在")
+        return labeling_path.read_text(encoding="utf-8")
 
     @app.get("/", response_class=HTMLResponse)
     def index() -> str:

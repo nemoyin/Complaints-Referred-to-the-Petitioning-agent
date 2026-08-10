@@ -10,6 +10,7 @@ Design doc §15: Heuristic model — 0.4×domain_rate + 0.3×entity_risk + 0.3×
 from __future__ import annotations
 
 import json
+import pickle
 import re
 from pathlib import Path
 from typing import Any
@@ -132,6 +133,50 @@ def _get_domain_history(task_id: int | None = None) -> dict[str, dict[str, float
     return result
 
 
+def _get_model_weights(model_name: str = "") -> tuple[float, float, float]:
+    """Get feature weights from an XGBoost model, or return defaults.
+
+    Maps XGBoost feature importance (entity_similarity, demand_similarity,
+    event_similarity) to heuristic weights (entity_risk, domain_rate, keyword_risk).
+
+    Returns (w_entity, w_demand, w_event) summing to ~1.0.
+    """
+    if not model_name:
+        return (0.30, 0.40, 0.30)  # default heuristic weights
+
+    from .config import PROJECT_ROOT
+
+    model_path = PROJECT_ROOT / "models" / f"{model_name}.pkl"
+    if not model_path.exists():
+        return (0.30, 0.40, 0.30)
+
+    try:
+        with model_path.open("rb") as f:
+            model = pickle.load(f)
+
+        # Extract feature importance
+        importance = {}
+        if hasattr(model, "feature_importances_"):
+            from .pipeline import FEATURE_COLUMNS
+            for i, col in enumerate(FEATURE_COLUMNS):
+                if i < len(model.feature_importances_):
+                    importance[col] = float(model.feature_importances_[i])
+
+        if importance:
+            total = sum(importance.values()) or 1.0
+            w_entity = importance.get("entity_similarity", 0.3) / total
+            w_demand = importance.get("demand_similarity", 0.4) / total
+            w_event = importance.get("event_similarity", 0.3) / total
+            # Normalize to sum to 1.0
+            s = w_entity + w_demand + w_event
+            if s > 0:
+                return (w_entity / s, w_demand / s, w_event / s)
+    except Exception:
+        pass
+
+    return (0.30, 0.40, 0.30)
+
+
 def _entity_risk_score(companies: list[str]) -> float:
     """Score entity risk based on extracted company names.
 
@@ -187,12 +232,15 @@ def predict_from_text(
 ) -> dict[str, Any]:
     """Predict conversion probability from a single complaint text.
 
-    Uses a heuristic model:
-        probability = clamp(0.4×domain_rate + 0.3×entity_risk + 0.3×keyword_risk)
+    Two modes:
+    - Heuristic (default): probability = w1×domain_rate + w2×entity_risk + w3×keyword_risk
+    - Model-guided: loads XGBoost feature importance to derive weights,
+      producing a more calibrated probability aligned with the trained model.
 
     Args:
         complaint_text: Raw complaint text content.
-        model_name: Not used in V1 heuristic model (reserved for future ML model).
+        model_name: If non-empty, loads models/{model_name}.pkl and uses its
+                    feature importance to weight the heuristic factors.
         task_id: Optional task ID to use historical data from.
 
     Returns:
@@ -233,20 +281,28 @@ def predict_from_text(
         if kw in text
     ]
 
-    # 5. Length adjustment
+    # 5. Determine weights — from model if specified, otherwise defaults
+    w_entity, w_demand, w_event = _get_model_weights(model_name)
+
+    # 6. Length adjustment
     length_factor = _text_length_factor(text)
 
-    # 6. Compute final probability
-    raw_prob = 0.4 * domain_rate + 0.3 * entity_score + 0.3 * kw_score
+    # 7. Compute final probability
+    raw_prob = w_demand * domain_rate + w_entity * entity_score + w_event * kw_score
     probability = min(1.0, max(0.0, raw_prob * length_factor))
 
-    # 7. Risk level
+    # 8. Risk level
     if probability >= 0.7:
         risk_level = "高风险"
     elif probability >= 0.3:
         risk_level = "中风险"
     else:
         risk_level = "低风险"
+
+    model_label = f"model:{model_name}" if model_name else "heuristic_v1"
+    weights_msg = ""
+    if model_name:
+        weights_msg = f" (模型权重: 实体{w_entity:.2f} 诉求{w_demand:.2f} 事件{w_event:.2f})"
 
     return {
         "probability": round(probability, 4),
@@ -259,12 +315,14 @@ def predict_from_text(
             "entity_score": round(entity_score, 4),
             "keyword_score": round(kw_score, 4),
             "length_factor": round(length_factor, 4),
+            "weights": {"entity": round(w_entity, 4), "domain": round(w_demand, 4), "keyword": round(w_event, 4)},
         },
-        "model_used": "heuristic_v1",
+        "model_used": model_label,
         "message": (
             f"领域'{domain}'历史转化率 {domain_rate:.1%}，"
             f"实体风险 {entity_score:.2f}，"
             f"关键词风险 {kw_score:.2f}"
+            + weights_msg
         ),
     }
 

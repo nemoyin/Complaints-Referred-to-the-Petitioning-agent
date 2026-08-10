@@ -67,3 +67,31 @@ def save_dataset_upload(task_id: int, source_type: str, filename: str, file_obj:
         columns=columns,
         validation=validation,
     )
+
+
+def save_dataset_dataframe(task_id: int, source_type: str, df: pd.DataFrame) -> dict:
+    """Save a DataFrame directly as a dataset (no file upload).
+
+    Used by the labeling tool to persist labels directly from the frontend.
+    """
+    if source_type not in {"complaint", "petition", "labels"}:
+        raise ValueError("source_type must be complaint, petition, or labels")
+
+    upload_dir = get_upload_dir(task_id)
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    stored_path = upload_dir / f"{source_type}.csv"
+    df.to_csv(stored_path, index=False, encoding="utf-8-sig")
+
+    columns = [str(c) for c in df.columns]
+    validation = validate_columns(source_type, columns)
+    return upsert_dataset(
+        task_id=task_id,
+        source_type=source_type,
+        original_filename=f"{source_type}_from_labeling.csv",
+        stored_path=stored_path,
+        sheet_names=["CSV"],
+        row_count=int(len(df)),
+        column_count=int(len(df.columns)),
+        columns=columns,
+        validation=validation,
+    )
