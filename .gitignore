@@ -38,8 +38,6 @@ __pycache__/
 .DS_Store
 Thumbs.db
 
-*.txt
-
 *.md
 
 # ── 但保留项目文档 ──
